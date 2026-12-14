@@ -69,6 +69,8 @@ export interface ConfirmRequest {
 export interface PublishReport {
   outcome: PushOutcome["status"];
   headline: string;
+  /** 成功通知だけで終わる場合も利用者に伝える案内 */
+  nextStep?: string;
   paragraphs: string[];
   articles: ScannedArticle[];
   /** サーバーが返した代表エラー・警告 */
@@ -594,6 +596,7 @@ async function reportOutcome(
 ): Promise<void> {
   const t = getTranslations().publish;
   const articles = scan?.articles ?? [];
+  const previous = scan === null ? t.report.previous : null;
 
   switch (outcome.status) {
     case "applied": {
@@ -610,7 +613,10 @@ async function reportOutcome(
       const partial = outcome.result.mode === "partial";
       deps.ui.report({
         outcome: "applied",
-        headline: partial ? t.partial.reportApplied : t.report.applied,
+        headline: partial
+          ? (previous?.partialApplied ?? t.partial.reportApplied)
+          : (previous?.applied ?? t.report.applied),
+        ...(previous && { nextStep: previous.retry }),
         paragraphs: describeCounts(outcome.result),
         articles,
         samples: outcome.result.samples,
@@ -621,7 +627,8 @@ async function reportOutcome(
       deps.secrets.clearPendingPushId();
       deps.ui.report({
         outcome: "failed",
-        headline: t.report.failed,
+        headline: previous?.failed ?? t.report.failed,
+        ...(previous && { nextStep: previous.retry }),
         paragraphs: [t.report.unchanged, ...describeCounts(outcome.result)],
         articles,
         samples: outcome.result.samples,
@@ -630,8 +637,8 @@ async function reportOutcome(
     case "applying":
       deps.ui.report({
         outcome: "applying",
-        headline: t.report.applying,
-        paragraphs: [t.report.applyingDetail],
+        headline: previous?.applying ?? t.report.applying,
+        paragraphs: [previous?.wait ?? t.report.applyingDetail],
         articles,
         samples: outcome.result.samples,
       });

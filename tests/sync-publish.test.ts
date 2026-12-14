@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
 import type { NekoteApiClient } from "../src/api/client";
+import { en } from "../src/i18n/locales/en";
 import type {
   AppliedManifestResponse,
   BlobUploadResponse,
@@ -679,7 +680,7 @@ describe("publish: 反映の結果", () => {
 });
 
 describe("publish: 中断したPushの再開", () => {
-  it("終端していればその結果を見せて、走査しない", async () => {
+  it("前回の反映が完了していれば、走査せずに結果と再実行の案内を出す", async () => {
     const harness = createHarness({
       pendingPushId: "push-previous",
       status: [statusResponse("succeeded")],
@@ -689,7 +690,11 @@ describe("publish: 中断したPushの再開", () => {
 
     expect(harness.calls).toEqual(["getPushStatus:push-previous"]);
     expect(harness.vaultCalls).toEqual([]);
-    expect(harness.reports[0]?.outcome).toBe("applied");
+    expect(harness.reports[0]).toMatchObject({
+      outcome: "applied",
+      headline: en.publish.report.previous.applied,
+      nextStep: en.publish.report.previous.retry,
+    });
   });
 
   it("まだ終端していなければpendingPushIdを捨てて、走査からやり直す", async () => {
@@ -961,7 +966,7 @@ describe("publish: このノートだけ反映と他端末の反映", () => {
     expect(harness.settings.lastPush).toEqual(LAST_PUSH_AT_12);
   });
 
-  it("再開した部分反映は部分の見出しで見せ、lastPushを更新しない", async () => {
+  it("全体反映を選んでも前回の部分反映の結果と明示し、lastPushを更新しない", async () => {
     const harness = createHarness({
       pendingPushId: "push-previous",
       lastPush: LAST_PUSH_AT_12,
@@ -971,7 +976,7 @@ describe("publish: このノートだけ反映と他端末の反映", () => {
     await publish(harness.deps, { kind: "all" });
 
     expect(harness.calls).toEqual(["getPushStatus:push-previous"]);
-    expect(harness.reports[0]?.headline).toBe("This note was published");
+    expect(harness.reports[0]?.headline).toBe(en.publish.report.previous.partialApplied);
     expect(harness.reports[0]?.paragraphs).toEqual([]);
     expect(harness.settings.lastPush).toEqual(LAST_PUSH_AT_12);
   });

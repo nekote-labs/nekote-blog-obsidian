@@ -27,6 +27,9 @@ class ReportModal extends Modal {
     for (const paragraph of this.report.paragraphs) {
       contentEl.createEl("p", { text: paragraph });
     }
+    if (this.report.nextStep !== undefined) {
+      contentEl.createEl("p", { text: this.report.nextStep });
+    }
 
     const flagged = this.report.articles.filter((article) => article.issues.length > 0);
     if (flagged.length > 0) {

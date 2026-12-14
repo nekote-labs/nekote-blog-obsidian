@@ -51,7 +51,7 @@ export function createPublishUi(app: App): DisposablePublishUi {
         report.articles.every((article) => article.issues.length === 0) &&
         (report.samples ?? []).length === 0;
       if (quiet) {
-        new Notice(`Nekote Blog: ${report.headline}`, 8000);
+        new Notice(progressMessage(report.headline, report.nextStep), 8000);
         return;
       }
       showReportModal(app, report);

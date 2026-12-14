@@ -233,6 +233,15 @@ export const en = {
     },
     report: {
       applied: "Published",
+      previous: {
+        applied: "The previous full publish is complete",
+        partialApplied: "The previous single-note publish is complete",
+        failed: "The previous publish failed",
+        applying: "The previous publish is still in progress",
+        retry:
+          "Only the previous result was checked. Run the command again to publish your current changes.",
+        wait: "Your current changes have not been sent. Wait a moment and try publishing again.",
+      },
       counts: {
         succeeded: (count: number) => `${count} succeeded`,
         failed: (count: number) => `${count} failed`,
