@@ -85,10 +85,15 @@ Connecting opens `dash.nekote.blog` in your browser so you can approve the devic
 
 The plugin contains no analytics, tracking, or crash-reporting code.
 
-On the server side, operational logs are limited to a timestamp, device and blog identifiers,
-counts, byte totals, status, and error codes. They do not contain note bodies, tokens, or local
-paths. Long-lived secrets are stored only as hashes. See the
-[privacy policy](https://nekote.blog/privacy) for how the data is handled.
+Nekote Blog logs sync activity to help diagnose publishing problems. These logs include details
+such as timestamps, device and blog IDs, an ID for each publish operation, file counts, and byte
+totals. They also record whether you publish one note or the whole blog, whether this is the first
+connection, and the outcome. If a request fails, the logs may include the API request path and
+error details.
+
+The sync API does not log note bodies, authentication tokens, or absolute file paths on your
+device. The server stores only a hash of your device token. Cloudflare also records request and
+response metadata. See the [privacy policy](https://nekote.blog/privacy) for details.
 
 ### What is stored on your device
 
