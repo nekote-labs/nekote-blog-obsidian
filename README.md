@@ -96,13 +96,11 @@ connection, and the outcome. If a request fails, the logs may include the API re
 error details.
 
 For each note it processes, Nekote Blog logs the path relative to your content root (for example,
-`posts/hello.md`), even when publishing succeeds. If a note's frontmatter cannot be parsed, the
-error details may include lines from the note around the error. Apart from those lines, the logs
-do not include note contents.
+`posts/hello.md`), even when publishing succeeds.
 
-These logs do not include authentication tokens or absolute file paths on your device. The server
-stores only a hash of your device token. Cloudflare also records request and response metadata.
-See the [privacy policy](https://nekote.blog/privacy) for details.
+These logs do not include note contents, authentication tokens, or absolute file paths on your
+device. The server stores only a hash of your device token. Cloudflare also records request and
+response metadata. See the [privacy policy](https://nekote.blog/privacy) for details.
 
 ### What is stored on your device
 
