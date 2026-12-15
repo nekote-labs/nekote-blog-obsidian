@@ -60,6 +60,10 @@ Connecting opens `dash.nekote.blog` in your browser so you can approve the devic
 
 ### What is sent
 
+- When you connect, the plugin sends the device name shown in the plugin settings so you can
+  identify the device on your dashboard.
+- Each API request includes the plugin's display language so the server can return messages in
+  that language. The plugin sends `ja` if Obsidian is set to Japanese and `en` otherwise.
 - Markdown under `posts/` and `pages/` inside your content root, with Obsidian-flavored syntax
   (wikilinks, embeds, callouts, colored highlights) converted to standard Markdown. Frontmatter is
   sent as written.
@@ -91,9 +95,14 @@ totals. They also record whether you publish one note or the whole blog, whether
 connection, and the outcome. If a request fails, the logs may include the API request path and
 error details.
 
-The sync API does not log note bodies, authentication tokens, or absolute file paths on your
-device. The server stores only a hash of your device token. Cloudflare also records request and
-response metadata. See the [privacy policy](https://nekote.blog/privacy) for details.
+For each note it processes, Nekote Blog logs the path relative to your content root (for example,
+`posts/hello.md`), even when publishing succeeds. If a note's frontmatter cannot be parsed, the
+error details may include lines from the note around the error. Apart from those lines, the logs
+do not include note contents.
+
+These logs do not include authentication tokens or absolute file paths on your device. The server
+stores only a hash of your device token. Cloudflare also records request and response metadata.
+See the [privacy policy](https://nekote.blog/privacy) for details.
 
 ### What is stored on your device
 
