@@ -423,6 +423,88 @@ describe("runPush: finalize", () => {
     expect(harness.startedPushIds).toEqual([PUSH_ID, PUSH_ID]);
   });
 
+  it("やり直しのbeginがlarge_uploadを返したら、その応答で確認を取ってから送り直す", async () => {
+    const confirmed: PushBeginResponse[] = [];
+    const retried = beginResponse({
+      confirmationRequired: true,
+      preflight: {
+        missingBlobCount: 1,
+        missingBlobBytes: 2048,
+        confirmationReasons: ["large_upload"],
+      },
+      missingBlobs: [missingBlob("sha-b", 2048)],
+    });
+    const harness = createHarness({
+      begin: [beginResponse(), retried],
+      finalize: [apiError("blobs_incomplete"), enqueued()],
+      status: [statusResponse("succeeded")],
+      confirm: (begin) => {
+        confirmed.push(begin);
+        return true;
+      },
+    });
+
+    const outcome = await runPush(harness.deps, pushInput());
+
+    expect(outcome).toMatchObject({ status: "applied" });
+    expect(confirmed).toEqual([retried]);
+    expect(harness.calls.slice(harness.calls.lastIndexOf("beginPush"))).toEqual([
+      "beginPush",
+      `onPushStarted:${PUSH_ID}`,
+      "confirm",
+      `confirmPush:${PUSH_ID}`,
+      "loadBlob:sha-b",
+      "uploadBlob:sha-b",
+      `finalizePush:${PUSH_ID}`,
+      `getPushStatus:${PUSH_ID}`,
+    ]);
+  });
+
+  it("やり直しの確認を断ると、confirmPushもuploadBlobも呼ばずにcancelledになる", async () => {
+    const harness = createHarness({
+      begin: [
+        beginResponse(),
+        beginResponse({
+          confirmationRequired: true,
+          preflight: { confirmationReasons: ["large_upload"] },
+          missingBlobs: [missingBlob("sha-b")],
+        }),
+      ],
+      finalize: [apiError("blobs_incomplete")],
+      confirm: () => false,
+    });
+
+    const outcome = await runPush(harness.deps, pushInput());
+
+    expect(outcome).toEqual({ status: "cancelled" });
+    expect(harness.calls.slice(harness.calls.lastIndexOf("beginPush"))).toEqual([
+      "beginPush",
+      `onPushStarted:${PUSH_ID}`,
+      "confirm",
+    ]);
+  });
+
+  it("送信量以外の理由だけなら、やり直しでは確認を出さない", async () => {
+    const approved = {
+      confirmationRequired: true,
+      preflight: { deletedCount: 30, confirmationReasons: ["large_delete" as const] },
+    };
+    const harness = createHarness({
+      begin: [
+        beginResponse(approved),
+        beginResponse({ ...approved, missingBlobs: [missingBlob("sha-b")] }),
+      ],
+      finalize: [apiError("blobs_incomplete"), enqueued()],
+      status: [statusResponse("succeeded")],
+    });
+
+    const outcome = await runPush(harness.deps, { ...pushInput(), requireConfirmation: true });
+
+    expect(outcome).toMatchObject({ status: "applied" });
+    expect(harness.calls.filter((call) => call === "confirm")).toHaveLength(1);
+    expect(harness.uploaded).toEqual(["sha-b"]);
+  });
+
   it("送り直してもblobs_incompleteならエラーにする", async () => {
     const harness = createHarness({
       begin: [
