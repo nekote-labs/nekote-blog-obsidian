@@ -110,6 +110,14 @@ export async function runPush(deps: PushDeps, input: PushInput): Promise<PushOut
     assertSameMode(begin, input);
     deps.onPushStarted(begin);
     if (deps.signal.aborted) return { status: "cancelled" };
+    // 不足分を数え直した送信量は、最初の確認では見せていない。削除や変更件数など
+    // ほかの理由は承認済みなので、`confirmationRequired`では判定しない
+    if (
+      begin.preflight.confirmationReasons.includes("large_upload") &&
+      !(await deps.confirm(begin))
+    ) {
+      return { status: "cancelled" };
+    }
     if (!(await stageBlobs(deps, begin))) return { status: "cancelled" };
     finalized = await finalize(deps, begin, input.manifestHash);
   }
