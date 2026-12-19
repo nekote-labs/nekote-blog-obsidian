@@ -62,7 +62,7 @@ const FINALIZE_RETRY_INTERVAL_MS = 10_000;
 const UPLOAD_RETRY_LIMIT = 5;
 const UPLOAD_RETRY_INTERVAL_MS = 5_000;
 /**
- * 同じ原本の先行putが処理中のときの待ち時間。サーバーは応答を返せずに終わったputの
+ * 同じ原本の先行putが処理中のときの待ち時間。サーバーは内部の失敗で終わったputの
  * 所有権を60秒持ち続けるので、上限回数のうちにそれを超えるだけ待つ
  */
 const UPLOAD_CLAIM_RETRY_INTERVAL_MS = 15_000;
