@@ -31,6 +31,22 @@ export class PushModeMismatchError extends Error {
   }
 }
 
+/**
+ * 原本の送信が途中で失敗した。`uploaded`件はサーバーが受理済みで、同じ内容で反映し直すと
+ * beginが処理中のPushへ合流し、残りだけを送る
+ */
+export class PushUploadError extends Error {
+  readonly uploaded: number;
+  readonly total: number;
+
+  constructor(cause: unknown, uploaded: number, total: number) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = "PushUploadError";
+    this.uploaded = uploaded;
+    this.total = total;
+  }
+}
+
 /** 適用中のstatus pollの間隔（ミリ秒）。待つほど伸ばす */
 const POLL_MIN_INTERVAL_MS = 3_000;
 const POLL_MAX_INTERVAL_MS = 15_000;
@@ -45,6 +61,11 @@ const FINALIZE_RETRY_INTERVAL_MS = 10_000;
 /** 1件のuploadを待ち直す回数。初回同期は数百〜数千件を連続で送るのでrate limitに当たる */
 const UPLOAD_RETRY_LIMIT = 5;
 const UPLOAD_RETRY_INTERVAL_MS = 5_000;
+/**
+ * 同じ原本の先行putが処理中のときの待ち時間。サーバーは応答を返せずに終わったputの
+ * 所有権を60秒持ち続けるので、上限回数のうちにそれを超えるだけ待つ
+ */
+const UPLOAD_CLAIM_RETRY_INTERVAL_MS = 15_000;
 
 export interface PushProgress {
   phase: "begin" | "upload" | "finalize" | "apply";
@@ -160,7 +181,13 @@ async function uploadBlobs(
       done: index,
       total: missing.length,
     });
-    await uploadOne(deps, pushId, blob);
+    try {
+      await uploadOne(deps, pushId, blob);
+    } catch (error) {
+      // プラグインの停止と重なった失敗は中断として扱う（停止中に結果画面を開かない）
+      if (deps.signal.aborted) return false;
+      throw new PushUploadError(error, index, missing.length);
+    }
   }
   if (missing.length > 0) {
     deps.report({
@@ -188,12 +215,22 @@ async function uploadOne(deps: PushDeps, pushId: string, blob: MissingBlob): Pro
       await deps.client.uploadBlob({ pushId, sha256: blob.sha256, bytes });
       return;
     } catch (error) {
-      const retryable = error instanceof NekoteApiError && error.isRetryable;
-      if (!retryable || attempt >= UPLOAD_RETRY_LIMIT || deps.signal.aborted) throw error;
-      const retryAfter = error.retryAfterSeconds;
-      await deps.sleep(retryAfter === undefined ? UPLOAD_RETRY_INTERVAL_MS : retryAfter * 1000);
+      const waitMs = uploadRetryWaitMs(error);
+      if (waitMs === null || attempt >= UPLOAD_RETRY_LIMIT || deps.signal.aborted) throw error;
+      await deps.sleep(waitMs);
     }
   }
+}
+
+/** 待てば通る失敗なら待ち時間を返す。`null`は待っても直らない失敗 */
+function uploadRetryWaitMs(error: unknown): number | null {
+  if (!(error instanceof NekoteApiError)) return null;
+  // blob putの`blobs_incomplete`は、同じ原本の先行putが処理中という意味（サーバー内部の
+  // 失敗で500を返したputの所有権が残っている）。`finalize`の同じコードと違い、待てば通る
+  const claimed = error.code === "blobs_incomplete";
+  if (!claimed && !error.isRetryable) return null;
+  if (error.retryAfterSeconds !== undefined) return error.retryAfterSeconds * 1000;
+  return claimed ? UPLOAD_CLAIM_RETRY_INTERVAL_MS : UPLOAD_RETRY_INTERVAL_MS;
 }
 
 /** `true`なら完備確認が終わりenqueued。`false`なら利用者が中断した */

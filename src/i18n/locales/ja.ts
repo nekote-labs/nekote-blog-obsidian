@@ -235,6 +235,9 @@ export const ja = {
       applying: "Nekote Blogで反映しています",
       applyingDetail: "送信は完了しました。次に反映を実行すると、まず今回の処理状況を確認します。",
       stopped: "反映を中止しました",
+      uploadStopped: "ファイルの送信が途中で止まりました",
+      uploadProgress: (uploaded: number, total: number) =>
+        `${total}件中${uploaded}件は送信済みです。もう一度反映すると、残りのファイルから送ります。`,
       unchanged: "公開中の記事は変わっていません。",
     },
     modeMismatch: `反映する範囲を確認できなかったため、ノート本文や参照ファイルの送信を中止しました。プラグインを更新するか、「${publishAll}」を実行してください。`,
