@@ -13,6 +13,7 @@ import type {
 import { buildSyncManifest } from "../src/sync/manifest";
 import {
   PushModeMismatchError,
+  PushUploadError,
   resumePush,
   runPush,
   type PushDeps,
@@ -175,6 +176,16 @@ function createHarness(options: HarnessOptions = {}): Harness {
   };
 
   return { deps, calls, sleeps, progress, startedPushIds, manifests, finalizeInputs, uploaded };
+}
+
+async function catchUploadError(run: () => Promise<unknown>): Promise<PushUploadError> {
+  try {
+    await run();
+  } catch (error) {
+    expect(error).toBeInstanceOf(PushUploadError);
+    return error as PushUploadError;
+  }
+  throw new Error("PushUploadErrorが投げられませんでした。");
 }
 
 afterEach(() => {
@@ -646,17 +657,55 @@ describe("runPush: uploadの再試行", () => {
     expect(harness.sleeps).toEqual([7000, 7000]);
   });
 
-  it("待っても直らない失敗はそのまま投げる", async () => {
+  it("同じ原本の先行putが処理中（blobs_incomplete）なら、所有権が解けるまで待って送り直す", async () => {
+    let attempts = 0;
     const harness = createHarness({
       begin: [beginResponse({ missingBlobs: [missingBlob("sha-a")] })],
+      finalize: [enqueued()],
+      status: [statusResponse("succeeded")],
       onUpload: () => {
-        throw apiError("hash_mismatch");
+        attempts += 1;
+        if (attempts === 1) throw apiError("internal_error");
+        if (attempts === 2) throw apiError("blobs_incomplete");
       },
     });
 
-    const error = await catchApiError(() => runPush(harness.deps, pushInput()));
+    const outcome = await runPush(harness.deps, pushInput());
 
-    expect(error.code).toBe("hash_mismatch");
+    expect(outcome).toMatchObject({ status: "applied" });
+    expect(harness.sleeps).toEqual([5000, 15_000]);
+    // finalizeの`blobs_incomplete`と違い、beginからはやり直さない
+    expect(harness.calls.filter((call) => call === "beginPush")).toHaveLength(1);
+  });
+
+  it("再試行の待機中にabortされるとcancelledになり、送り直さない", async () => {
+    const controller = new AbortController();
+    const harness = createHarness({
+      begin: [beginResponse({ missingBlobs: [missingBlob("sha-a")] })],
+      signal: controller.signal,
+      onUpload: () => {
+        throw apiError("rate_limited");
+      },
+      onSleep: () => controller.abort(),
+    });
+
+    const outcome = await runPush(harness.deps, pushInput());
+
+    expect(outcome).toEqual({ status: "cancelled" });
+    expect(harness.uploaded).toEqual(["sha-a"]);
+  });
+
+  it("待っても直らない失敗は待たずに、送信済みの件数を添えて投げる", async () => {
+    const harness = createHarness({
+      begin: [beginResponse({ missingBlobs: [missingBlob("sha-a"), missingBlob("sha-b")] })],
+      onUpload: (sha256) => {
+        if (sha256 === "sha-b") throw apiError("hash_mismatch");
+      },
+    });
+
+    const error = await catchUploadError(() => runPush(harness.deps, pushInput()));
+
+    expect(error).toMatchObject({ uploaded: 1, total: 2, cause: { code: "hash_mismatch" } });
     expect(harness.sleeps).toEqual([]);
   });
 
@@ -670,9 +719,9 @@ describe("runPush: uploadの再試行", () => {
       },
     });
 
-    const error = await catchApiError(() => runPush(harness.deps, pushInput()));
+    const error = await catchUploadError(() => runPush(harness.deps, pushInput()));
 
-    expect(error.code).toBe("rate_limited");
+    expect(error.cause).toMatchObject({ code: "rate_limited" });
     expect(attempts).toBe(6);
   });
 });

@@ -251,6 +251,9 @@ export const en = {
       applyingDetail:
         'Sending finished. The result is shown the next time you run "Publish to Nekote Blog".',
       stopped: "Publish stopped",
+      uploadStopped: "Sending files stopped partway",
+      uploadProgress: (uploaded: number, total: number) =>
+        `${uploaded} of ${total} files were sent. Publish again to send the remaining files.`,
       unchanged: "The published posts are unchanged.",
     },
     modeMismatch:

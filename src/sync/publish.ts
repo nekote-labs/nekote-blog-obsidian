@@ -30,6 +30,7 @@ import type { VaultGateway } from "../vault/gateway";
 import { buildSyncManifest, diffAgainstApplied } from "./manifest";
 import {
   PushModeMismatchError,
+  PushUploadError,
   runPush,
   resumePush,
   type PushDeps,
@@ -674,12 +675,33 @@ function reportFailure(deps: PublishDeps, error: unknown): void {
     return;
   }
 
+  // 送信は長く続くので、失敗を通知だけで知らせると見逃す。閉じるまで残る結果で見せる
+  if (error instanceof PushUploadError) {
+    deps.ui.report({
+      outcome: "failed",
+      headline: t.report.uploadStopped,
+      paragraphs: [
+        describeUploadFailure(error.cause),
+        t.report.uploadProgress(error.uploaded, error.total),
+        t.report.unchanged,
+      ],
+      articles: [],
+      samples: undefined,
+    });
+    return;
+  }
+
   if (error instanceof NekoteApiError) {
     deps.ui.notice(describeApiFailure(error), 10000);
     return;
   }
 
   deps.ui.notice(t.unexpectedError, 10000);
+}
+
+function describeUploadFailure(cause: unknown): string {
+  if (cause instanceof NekoteApiError || cause instanceof ScanAbortedError) return cause.message;
+  return getTranslations().publish.unexpectedError;
 }
 
 /** 分岐できるコードは、プラグインの操作名で次の行動を案内できるようプラグイン側の文言で出す */

@@ -743,6 +743,28 @@ describe("publish: 失敗の見せ方", () => {
     ]);
     expect(harness.reports).toEqual([]);
   });
+
+  it("原本の送信の失敗は、消える通知ではなくreportで見せ、pendingPushIdを残す", async () => {
+    const harness = createHarness({
+      // このvaultに無い原本を求められた（手元で原本を作れない失敗の再現）
+      begin: [
+        beginResponse({
+          missingBlobs: [{ sha256: "0".repeat(64), kind: "markdown", bytes: 16 }],
+        }),
+      ],
+    });
+
+    await publish(harness.deps, { kind: "all" });
+
+    expect(harness.notices).toEqual([]);
+    expect(harness.reports[0]).toMatchObject({
+      outcome: "failed",
+      headline: "Sending files stopped partway",
+    });
+    expect(harness.calls).not.toContain("finalizePush");
+    // 次の反映で同じPushへ合流して続きを送るための記録
+    expect(harness.secrets.getPendingPushId()).toBe(PUSH_ID);
+  });
 });
 
 describe("publish: このノートだけ反映（前提の確認）", () => {
