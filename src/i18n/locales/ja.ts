@@ -130,6 +130,10 @@ export const ja = {
     checkingPreviousPublish: "前回の反映の状況を確認しています…",
     readingNotes: "ノートを読み取っています…",
     readingAssets: "参照ファイルを読み取っています…",
+    started: (fileCount: number) =>
+      fileCount > 0
+        ? `Nekote Blog: ${fileCount}件のファイルの送信を開始しました`
+        : "Nekote Blog: 反映を開始しました",
     cancelled: "Nekote Blog: 反映をキャンセルしました。",
     vaultRoot: "（vaultのルート）",
     quotedPath: (path: string) => `「${path}」`,
@@ -254,7 +258,7 @@ export const ja = {
     begin: "反映の内容を確認しています…",
     upload: "ファイルを送信しています…",
     finalize: "送信内容を確認しています…",
-    apply: "Nekote Blogで反映しています…",
+    apply: "ブログへ反映しています…",
   },
 
   scan: {
@@ -333,7 +337,7 @@ export const ja = {
     unsupportedVersion:
       "このバージョンのプラグインには対応していません。プラグインを更新してください。",
     unauthorized: "接続が無効です。Obsidianの設定画面から接続し直してください。",
-    unreachable: "Nekote Blogへ接続できませんでした。通信状況を確認してください。",
+    unreachable: "サーバーへ接続できませんでした。通信状況を確認してください。",
     httpError: (status: number) => `サーバーからエラーが返りました（HTTP ${status}）。`,
   },
 

@@ -1,58 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { App } from "obsidian";
 
-const state = vi.hoisted(() => {
-  class Fragment {
-    readonly children: unknown[] = [];
-
-    append(...nodes: unknown[]): void {
-      this.children.push(...nodes);
-    }
-  }
-
-  class Break {}
-
-  Object.defineProperty(globalThis, "createFragment", {
-    configurable: true,
-    value: (callback: (fragment: Fragment) => void) => {
-      const fragment = new Fragment();
-      callback(fragment);
-      return fragment;
-    },
-  });
-  Object.defineProperty(globalThis, "createEl", {
-    configurable: true,
-    value: (tag: string) => {
-      if (tag !== "br") throw new Error(`想定外の要素: ${tag}`);
-      return new Break();
-    },
-  });
-
-  return {
-    Break,
-    Fragment,
-    notices: [] as Array<{
-      initial: string | DocumentFragment;
-      duration: number | undefined;
-      updates: Array<string | DocumentFragment>;
-    }>,
-  };
-});
+const state = vi.hoisted(() => ({
+  notices: [] as Array<{ initial: string | DocumentFragment; duration: number | undefined }>,
+}));
 
 vi.mock("obsidian", () => {
   class Notice {
-    private readonly record: (typeof state.notices)[number];
-
     constructor(message: string | DocumentFragment, duration?: number) {
-      this.record = { initial: message, duration, updates: [] };
-      state.notices.push(this.record);
+      state.notices.push({ initial: message, duration });
     }
-
-    setMessage(message: string | DocumentFragment): void {
-      this.record.updates.push(message);
-    }
-
-    hide(): void {}
   }
 
   return { Notice };
@@ -61,42 +18,63 @@ vi.mock("obsidian", () => {
 vi.mock("../src/ui/confirm-modal", () => ({ confirmWithModal: vi.fn() }));
 vi.mock("../src/ui/report-modal", () => ({ showReportModal: vi.fn() }));
 
-import { createPublishUi } from "../src/ui/publish-ui";
+import { createPublishUi, type ProgressStatusBar } from "../src/ui/publish-ui";
+
+function createStatusBar(): ProgressStatusBar & { text: string; visible: boolean } {
+  return {
+    text: "",
+    visible: false,
+    setText(value: string | DocumentFragment) {
+      this.text = String(value);
+    },
+    show() {
+      this.visible = true;
+    },
+    hide() {
+      this.visible = false;
+    },
+  };
+}
 
 beforeEach(() => {
   state.notices.length = 0;
 });
 
 describe("createPublishUi().progress()", () => {
-  it("detailは強制改行して2行目に表示する", () => {
-    const ui = createPublishUi({} as App);
+  it("途中経過は通知を出さず、ステータスバーの1行を書き換える", () => {
+    const statusBar = createStatusBar();
+    const ui = createPublishUi({} as App, statusBar);
 
     ui.progress("ファイルを送信しています…", "4 / 18");
     ui.progress("ファイルを送信しています…", "5 / 18");
 
-    expect(state.notices).toHaveLength(1);
-    expect(state.notices[0]?.duration).toBe(3000);
-    expect(state.notices[0]?.initial).toBeInstanceOf(state.Fragment);
-    expect(state.notices[0]?.updates[0]).toBeInstanceOf(state.Fragment);
-    const update = state.notices[0]?.updates[0];
-    if (!(update instanceof state.Fragment)) throw new Error("detail付き通知がFragmentではない");
-    expect(update.children).toEqual([
-      "Nekote Blog: ファイルを送信しています…",
-      expect.any(state.Break),
-      "5 / 18",
-    ]);
+    expect(state.notices).toEqual([]);
+    expect(statusBar).toMatchObject({
+      text: "Nekote Blog: ファイルを送信しています… 5 / 18",
+      visible: true,
+    });
   });
+});
 
-  it("detailがなければ従来どおり1行の文字列を表示する", () => {
-    createPublishUi({} as App).progress("送信準備中");
+describe("createPublishUi().notice()", () => {
+  it("開始の合図を出しても、ステータスバーの進捗は消さない", () => {
+    const statusBar = createStatusBar();
+    const ui = createPublishUi({} as App, statusBar);
 
-    expect(state.notices[0]?.initial).toBe("Nekote Blog: 送信準備中");
+    ui.progress("ファイルを送信しています…", "0 / 18");
+    ui.notice("Nekote Blog: 18件のファイルの送信を開始しました", 3000);
+
+    expect(state.notices.map((notice) => [notice.initial, notice.duration])).toEqual([
+      ["Nekote Blog: 18件のファイルの送信を開始しました", 3000],
+    ]);
+    expect(statusBar.visible).toBe(true);
   });
 });
 
 describe("createPublishUi().report()", () => {
-  it("進捗とは別に完了通知を出す", () => {
-    const ui = createPublishUi({} as App);
+  it("完了通知を出し、ステータスバーの進捗を消す", () => {
+    const statusBar = createStatusBar();
+    const ui = createPublishUi({} as App, statusBar);
     ui.progress("反映しています…");
     ui.report({
       outcome: "applied",
@@ -106,9 +84,7 @@ describe("createPublishUi().report()", () => {
       samples: [],
     });
 
-    expect(state.notices.map((notice) => notice.initial)).toEqual([
-      "Nekote Blog: 反映しています…",
-      "Nekote Blog: 反映しました",
-    ]);
+    expect(state.notices.map((notice) => notice.initial)).toEqual(["Nekote Blog: 反映しました"]);
+    expect(statusBar).toMatchObject({ text: "", visible: false });
   });
 });

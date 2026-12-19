@@ -806,7 +806,8 @@ describe("publish: 失敗の見せ方", () => {
 
     await publish(harness.deps, { kind: "all" });
 
-    expect(harness.notices).toEqual([]);
+    // 通知は開始の合図だけ。失敗は通知で知らせない
+    expect(harness.notices).toEqual(["Started sending 1 file."]);
     expect(harness.reports[0]).toMatchObject({
       outcome: "failed",
       headline: "Sending files stopped partway",

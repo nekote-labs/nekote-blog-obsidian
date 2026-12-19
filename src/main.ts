@@ -68,6 +68,8 @@ export default class NekoteBlogPlugin extends Plugin {
   );
   /** 反映の実行中だけ立つ。二重実行を防ぎ、プラグイン無効化で中断する */
   private publishing: AbortController | null = null;
+  /** 反映の進捗を出すステータスバーの項目。反映していない間は隠す */
+  private publishStatusBar!: HTMLElement;
   /** ノートヘッダーへ足した反映ボタン。`addAction`に削除APIが無いので自分で持つ */
   private readonly noteActions = new Map<MarkdownView, HTMLElement>();
   /** プロパティ欄の直下へDOM注入する画像選択ボタン行 */
@@ -149,6 +151,10 @@ export default class NekoteBlogPlugin extends Plugin {
         }),
     });
 
+    // モバイルにはステータスバーが無く、項目を足しても表示されない（公式サンプルも無条件に呼ぶ）
+    this.publishStatusBar = this.addStatusBarItem();
+    this.publishStatusBar.hide();
+
     addIcon(NEKOTE_BLOG_ICON_ID, NEKOTE_BLOG_ICON_SVG);
     this.addRibbonIcon(NEKOTE_BLOG_ICON_ID, "Nekote Blog", (evt) => {
       this.showRibbonMenu(evt);
@@ -226,7 +232,7 @@ export default class NekoteBlogPlugin extends Plugin {
 
     const controller = new AbortController();
     this.publishing = controller;
-    const ui = createPublishUi(this.app);
+    const ui = createPublishUi(this.app, this.publishStatusBar);
     const sleep = createSleep();
     try {
       await publish(

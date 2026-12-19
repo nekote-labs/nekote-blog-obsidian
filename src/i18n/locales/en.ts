@@ -137,6 +137,10 @@ export const en = {
     checkingPreviousPublish: "Checking the status of the previous publish…",
     readingNotes: "Reading notes…",
     readingAssets: "Reading referenced assets…",
+    started: (fileCount: number) =>
+      fileCount > 0
+        ? `Started sending ${fileCount} ${plural(fileCount, "file", "files")}.`
+        : "Publishing started.",
     cancelled: "Publish cancelled.",
     vaultRoot: "(vault root)",
     /** 文中に差し込むコンテンツルートのpath。vaultルートは`vaultRoot`をそのまま使う */
@@ -272,7 +276,7 @@ export const en = {
     begin: "Checking what to publish…",
     upload: "Sending files…",
     finalize: "Verifying files…",
-    apply: "Publishing on Nekote Blog…",
+    apply: "Publishing to your blog…",
   },
 
   /** 走査を止めた理由 */
@@ -353,7 +357,7 @@ export const en = {
     unsupportedVersion: "This version of the plugin is not supported. Update the plugin.",
     unauthorized:
       "The connection is no longer valid. Reconnect from the plugin settings in Obsidian.",
-    unreachable: "Could not reach Nekote Blog. Check your network connection.",
+    unreachable: "Could not reach the server. Check your network connection.",
     httpError: (status: number) => `The server returned an error (HTTP ${status}).`,
   },
 

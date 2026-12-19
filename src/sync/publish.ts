@@ -478,6 +478,7 @@ function pushDeps(
   scan: ScanResult | null,
   blog: ConnectionBlog | null,
 ): PushDeps {
+  let started = false;
   return {
     client: deps.client,
     loadBlob: (sha256) => {
@@ -485,11 +486,19 @@ function pushDeps(
       return scan.loadBlob(sha256);
     },
     confirm: (begin) => deps.ui.confirm(preflightRequest(begin, scan, blog)),
-    report: (progress) =>
+    report: (progress) => {
+      // 確認を通って送信へ進んだ合図を1回だけ出す。途中経過は`progress`にだけ流す。
+      // 送るファイルが無いPushは`upload`を通らず、`finalize`から始まる
+      if (!started && (progress.phase === "upload" || progress.phase === "finalize")) {
+        started = true;
+        const fileCount = progress.phase === "upload" ? (progress.total ?? 0) : 0;
+        deps.ui.notice(getTranslations().publish.started(fileCount), 3000);
+      }
       deps.ui.progress(
         progress.message,
         progress.total === undefined ? undefined : `${progress.done ?? 0} / ${progress.total}`,
-      ),
+      );
+    },
     sleep: deps.sleep,
     onPushStarted: (begin) => {
       deps.secrets.setPendingPushId(begin.pushId);

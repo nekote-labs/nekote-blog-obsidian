@@ -1,47 +1,52 @@
-// `PublishUi`のObsidian実装。進捗は1つのNoticeを書き換えて使い回す。
+// `PublishUi`のObsidian実装。進捗はステータスバーの1項目を書き換えて出す。
 //
-// 走査は1件ごとに進捗を出すので、そのたびにNoticeを作ると通知が積み上がって
-// 画面を覆う。**同じNoticeのメッセージを差し替える**。
+// 進捗を通知（Notice）で出すと、右上のボタンに重なって操作を妨げる。消える時間を付けると、
+// 送信が長いときに途中から何も見えなくなる。**途中経過はステータスバーにだけ出す**。
+// モバイルにはステータスバーが無いので、開始の合図と結果だけが見える。
 import { Notice, type App } from "obsidian";
 import type { ConfirmRequest, PublishReport, PublishUi } from "../sync/publish";
 import { confirmWithModal } from "./confirm-modal";
 import { showReportModal } from "./report-modal";
 
 export interface DisposablePublishUi extends PublishUi {
-  /** 反映が終わったら必ず呼ぶ。残っている進捗Noticeを閉じる */
+  /** 反映が終わったら必ず呼ぶ。残っている進捗を消す */
   dispose: () => void;
 }
 
-function progressMessage(message: string, detail?: string): string | DocumentFragment {
-  const headline = `Nekote Blog: ${message}`;
-  if (detail === undefined) return headline;
+/** 進捗を出すステータスバーの項目（`Plugin.addStatusBarItem()`の戻り値） */
+export type ProgressStatusBar = Pick<HTMLElement, "setText" | "show" | "hide">;
+
+function headline(message: string): string {
+  return `Nekote Blog: ${message}`;
+}
+
+function noticeMessage(message: string, detail?: string): string | DocumentFragment {
+  if (detail === undefined) return headline(message);
 
   return createFragment((fragment) => {
-    fragment.append(headline, createEl("br"), detail);
+    fragment.append(headline(message), createEl("br"), detail);
   });
 }
 
-export function createPublishUi(app: App): DisposablePublishUi {
-  let progressNotice: Notice | null = null;
-
+export function createPublishUi(app: App, statusBar: ProgressStatusBar): DisposablePublishUi {
   const hideProgress = (): void => {
-    progressNotice?.hide();
-    progressNotice = null;
+    statusBar.setText("");
+    statusBar.hide();
   };
 
   return {
     confirm: (request: ConfirmRequest) => {
-      // 確認を出すあいだは進捗を消す（モーダルの上に残ると読みにくい）
+      // 利用者の返事を待つあいだは、処理中の表示を残さない
       hideProgress();
       return confirmWithModal(app, request);
     },
     progress: (message: string, detail?: string) => {
-      const text = progressMessage(message, detail);
-      if (progressNotice === null) progressNotice = new Notice(text, 3000);
-      else progressNotice.setMessage(text);
+      statusBar.setText(
+        detail === undefined ? headline(message) : `${headline(message)} ${detail}`,
+      );
+      statusBar.show();
     },
     notice: (message: string, durationMs?: number) => {
-      hideProgress();
       new Notice(message, durationMs);
     },
     report: (report: PublishReport) => {
@@ -52,7 +57,7 @@ export function createPublishUi(app: App): DisposablePublishUi {
         report.articles.every((article) => article.issues.length === 0) &&
         (report.samples ?? []).length === 0;
       if (quiet) {
-        new Notice(progressMessage(report.headline, report.nextStep), 8000);
+        new Notice(noticeMessage(report.headline, report.nextStep), 8000);
         return;
       }
       showReportModal(app, report);
