@@ -243,7 +243,7 @@ export interface PushFinalizeAcceptedResponse {
   targetRevision: number;
 }
 
-/** `finalize`が完備確認を継続中（202）。`retryAfter`後に同じpushIdで再送する */
+/** `finalize`が完備確認を継続中（202）。`retryAfter`後に同じpushIdで進捗を確認する */
 export interface PushFinalizeVerifyingResponse {
   pushId: string;
   state: "verifying";

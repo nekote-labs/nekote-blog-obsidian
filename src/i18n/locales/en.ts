@@ -246,8 +246,8 @@ export const en = {
         someFailed: "Some posts failed to publish last time",
         failed: "The previous publish failed",
         applying: "The previous publish is still in progress",
-        retry:
-          "Only the previous result was checked. Run the command again to publish your current changes.",
+        unconfirmed: "Could not confirm the previous publish result",
+        retry: "Your current changes have not been sent. Run the command again to publish them.",
         wait: "Your current changes have not been sent. Wait a moment and try publishing again.",
       },
       counts: {
@@ -256,8 +256,9 @@ export const en = {
       },
       failed: "Could not publish",
       applying: "Publishing on Nekote Blog",
+      unconfirmed: "Could not confirm the publish result",
       applyingDetail:
-        'Sending finished. The result is shown the next time you run "Publish to Nekote Blog".',
+        "Sending is complete. The next time you publish, the plugin will check this request first.",
       stopped: "Publish stopped",
       uploadStopped: "Sending files stopped partway",
       uploadProgress: (uploaded: number, total: number) =>
@@ -277,6 +278,7 @@ export const en = {
     upload: "Sending files…",
     finalize: "Verifying files…",
     apply: "Publishing to your blog…",
+    retrying: "Waiting to retry…",
   },
 
   /** 走査を止めた理由 */

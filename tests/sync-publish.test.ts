@@ -3,6 +3,7 @@ import { parse as parseYaml } from "yaml";
 import type { NekoteApiClient } from "../src/api/client";
 import { sha256HexOfText } from "../src/crypto/hash";
 import { en } from "../src/i18n/locales/en";
+import { networkError } from "../src/protocol/errors";
 import type {
   AppliedManifestResponse,
   BlobUploadResponse,
@@ -729,10 +730,12 @@ describe("publish: 反映の結果", () => {
 });
 
 describe("publish: 中断したPushの再開", () => {
-  it("前回の反映が完了していれば、走査せずに結果と再実行の案内を出す", async () => {
+  it("前回の完了後に他端末が反映していても、前回の結果だけを記録し、次回の上書きを確認する", async () => {
     const harness = createHarness({
       pendingPushId: "push-previous",
-      status: [statusResponse("succeeded")],
+      status: [statusResponse("succeeded", { targetRevision: 13, appliedRevision: 14 })],
+      source: { ...OBSIDIAN_SOURCE, appliedRevision: 14 },
+      answer: () => false,
     });
 
     await publish(harness.deps, { kind: "all" });
@@ -744,18 +747,26 @@ describe("publish: 中断したPushの再開", () => {
       headline: en.publish.report.previous.applied,
       nextStep: en.publish.report.previous.retry,
     });
+    expect(harness.settings.lastPush?.revision).toBe(13);
+
+    await publish(harness.deps, { kind: "all" });
+
+    expect(titles(harness)).toEqual([en.publish.overwrite.publishedFromAnotherDevice]);
+    expect(harness.begins).toEqual([]);
   });
 
-  it("まだ終端していなければpendingPushIdを捨てて、走査からやり直す", async () => {
+  it("前回の確定時に原本の欠落が分かったら、走査からやり直す", async () => {
     const harness = createHarness({
       pendingPushId: "push-previous",
-      status: [statusResponse("verifying"), statusResponse("succeeded")],
+      status: [statusResponse("verified"), statusResponse("succeeded")],
+      finalize: [apiError("blobs_incomplete"), enqueued()],
     });
 
     await publish(harness.deps, { kind: "all" });
 
     expect(harness.calls).toEqual([
       "getPushStatus:push-previous",
+      "finalizePush",
       "getConnection",
       "getAppliedManifest",
       "beginPush",
@@ -764,6 +775,52 @@ describe("publish: 中断したPushの再開", () => {
       `getPushStatus:${PUSH_ID}`,
     ]);
     expect(harness.vaultCalls).toContain("listFiles");
+  });
+
+  it("確定時の通信失敗は結果画面に残し、次回は新しい送信を始めずに確定を再開する", async () => {
+    const harness = createHarness({
+      finalize: [...Array.from({ length: 6 }, () => networkError("offline")), enqueued()],
+      status: [statusResponse("verified"), statusResponse("succeeded")],
+    });
+
+    await publish(harness.deps, { kind: "all" });
+
+    expect(harness.reports[0]).toMatchObject({ outcome: "unconfirmed" });
+    expect(harness.secrets.getPendingPushId()).toBe(PUSH_ID);
+    expect(harness.settings.lastPush).toBeNull();
+
+    harness.calls.length = 0;
+    harness.notices.length = 0;
+    await publish(harness.deps, { kind: "all" });
+
+    expect(harness.calls).toEqual([
+      `getPushStatus:${PUSH_ID}`,
+      "finalizePush",
+      `getPushStatus:${PUSH_ID}`,
+    ]);
+    expect(harness.notices).toEqual([]);
+    expect(harness.reports[1]).toMatchObject({ outcome: "applied" });
+    expect(harness.secrets.getPendingPushId()).toBeNull();
+    expect(harness.settings.lastPush?.revision).toBe(13);
+  });
+
+  it("公開待ちで結果を確認できなければ、次回は前回の結果だけを確認する", async () => {
+    const harness = createHarness({
+      status: [apiError("rate_limited", 601), networkError("offline"), statusResponse("succeeded")],
+    });
+
+    await publish(harness.deps, { kind: "all" });
+
+    expect(harness.reports[0]).toMatchObject({ outcome: "unconfirmed" });
+    expect(harness.secrets.getPendingPushId()).toBe(PUSH_ID);
+    expect(harness.settings.lastPush).toBeNull();
+
+    harness.calls.length = 0;
+    await publish(harness.deps, { kind: "all" });
+
+    expect(harness.calls).toEqual([`getPushStatus:${PUSH_ID}`, `getPushStatus:${PUSH_ID}`]);
+    expect(harness.secrets.getPendingPushId()).toBeNull();
+    expect(harness.settings.lastPush?.revision).toBe(13);
   });
 });
 

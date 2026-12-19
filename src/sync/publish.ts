@@ -478,7 +478,8 @@ function pushDeps(
   scan: ScanResult | null,
   blog: ConnectionBlog | null,
 ): PushDeps {
-  let started = false;
+  // 前回の反映の再開では、新しい送信の開始を知らせない
+  let announceStart = scan !== null;
   return {
     client: deps.client,
     loadBlob: (sha256) => {
@@ -489,8 +490,8 @@ function pushDeps(
     report: (progress) => {
       // 確認を通って送信へ進んだ合図を1回だけ出す。途中経過は`progress`にだけ流す。
       // 送るファイルが無いPushは`upload`を通らず、`finalize`から始まる
-      if (!started && (progress.phase === "upload" || progress.phase === "finalize")) {
-        started = true;
+      if (announceStart && (progress.phase === "upload" || progress.phase === "finalize")) {
+        announceStart = false;
         const fileCount = progress.phase === "upload" ? (progress.total ?? 0) : 0;
         deps.ui.notice(getTranslations().publish.started(fileCount), 3000);
       }
@@ -640,7 +641,18 @@ async function reportOutcome(
         headline: previous?.applying ?? t.report.applying,
         paragraphs: [previous?.wait ?? t.report.applyingDetail],
         articles,
-        samples: outcome.result.samples,
+        samples: outcome.result?.samples,
+      });
+      return;
+    case "unconfirmed":
+      // サーバーで完了している可能性がある。次回の確認用にpushIdを残す
+      deps.ui.report({
+        outcome: "unconfirmed",
+        headline: previous?.unconfirmed ?? t.report.unconfirmed,
+        paragraphs: [outcome.error.message],
+        ...(outcome.error.isRetryable && { nextStep: previous?.wait ?? t.report.applyingDetail }),
+        articles,
+        samples: undefined,
       });
       return;
     case "cancelled":
