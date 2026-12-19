@@ -478,8 +478,9 @@ function pushDeps(
   scan: ScanResult | null,
   blog: ConnectionBlog | null,
 ): PushDeps {
-  // 前回の反映の再開では、新しい送信の開始を知らせない
+  // 再開時は新しい送信の開始を知らせず、再試行で待つときだけ一度知らせる
   let announceStart = scan !== null;
+  let announceRetry = scan === null;
   return {
     client: deps.client,
     loadBlob: (sha256) => {
@@ -488,12 +489,14 @@ function pushDeps(
     },
     confirm: (begin) => deps.ui.confirm(preflightRequest(begin, scan, blog)),
     report: (progress) => {
-      // 確認を通って送信へ進んだ合図を1回だけ出す。途中経過は`progress`にだけ流す。
       // 送るファイルが無いPushは`upload`を通らず、`finalize`から始まる
       if (announceStart && (progress.phase === "upload" || progress.phase === "finalize")) {
         announceStart = false;
         const fileCount = progress.phase === "upload" ? (progress.total ?? 0) : 0;
         deps.ui.notice(getTranslations().publish.started(fileCount), 3000);
+      } else if (announceRetry && progress.phase === "retry") {
+        announceRetry = false;
+        deps.ui.notice(getTranslations().publish.retryingPreviousPublish, 8000);
       }
       deps.ui.progress(
         progress.message,
@@ -644,17 +647,21 @@ async function reportOutcome(
         samples: outcome.result?.samples,
       });
       return;
-    case "unconfirmed":
-      // サーバーで完了している可能性がある。次回の確認用にpushIdを残す
+    case "unconfirmed": {
+      // 確定を拒否された場合も、次回は同じpushIdでサーバーの状態を確かめる
+      const rejected =
+        outcome.error.code === "source_switch_pending" || outcome.error.code === "vault_in_use";
+      const report = previous ?? t.report;
       deps.ui.report({
-        outcome: "unconfirmed",
-        headline: previous?.unconfirmed ?? t.report.unconfirmed,
+        outcome: rejected ? "failed" : "unconfirmed",
+        headline: rejected ? report.failed : report.unconfirmed,
         paragraphs: [outcome.error.message],
         ...(outcome.error.isRetryable && { nextStep: previous?.wait ?? t.report.applyingDetail }),
         articles,
         samples: undefined,
       });
       return;
+    }
     case "cancelled":
       deps.ui.notice(t.cancelled);
   }

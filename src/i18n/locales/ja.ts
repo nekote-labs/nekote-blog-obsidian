@@ -128,6 +128,7 @@ export const ja = {
       "Nekote Blog: 先にObsidianの設定画面でコンテンツルートを選んでください。",
     checkingConnection: "接続を確認しています…",
     checkingPreviousPublish: "前回の反映の状況を確認しています…",
+    retryingPreviousPublish: "Nekote Blog: 前回の反映状況を確認できません。自動で再試行します。",
     readingNotes: "ノートを読み取っています…",
     readingAssets: "参照ファイルを読み取っています…",
     started: (fileCount: number) =>

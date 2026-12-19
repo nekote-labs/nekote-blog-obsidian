@@ -806,7 +806,12 @@ describe("publish: 中断したPushの再開", () => {
 
   it("公開待ちで結果を確認できなければ、次回は前回の結果だけを確認する", async () => {
     const harness = createHarness({
-      status: [apiError("rate_limited", 601), networkError("offline"), statusResponse("succeeded")],
+      status: [
+        apiError("rate_limited", 601),
+        networkError("offline"),
+        networkError("offline"),
+        statusResponse("succeeded"),
+      ],
     });
 
     await publish(harness.deps, { kind: "all" });
@@ -816,9 +821,11 @@ describe("publish: 中断したPushの再開", () => {
     expect(harness.settings.lastPush).toBeNull();
 
     harness.calls.length = 0;
+    harness.notices.length = 0;
     await publish(harness.deps, { kind: "all" });
 
-    expect(harness.calls).toEqual([`getPushStatus:${PUSH_ID}`, `getPushStatus:${PUSH_ID}`]);
+    expect(harness.calls).toEqual(Array(3).fill(`getPushStatus:${PUSH_ID}`));
+    expect(harness.notices).toHaveLength(1);
     expect(harness.secrets.getPendingPushId()).toBeNull();
     expect(harness.settings.lastPush?.revision).toBe(13);
   });

@@ -69,7 +69,7 @@ const UPLOAD_RETRY_INTERVAL_MS = 5_000;
 const UPLOAD_CLAIM_RETRY_INTERVAL_MS = 15_000;
 
 export interface PushProgress {
-  phase: "begin" | "upload" | "finalize" | "apply";
+  phase: "begin" | "upload" | "finalize" | "apply" | "retry";
   message: string;
   done?: number;
   total?: number;
@@ -246,6 +246,7 @@ async function finalizeAndWait(
   let retries = 0;
   for (;;) {
     if (deps.signal.aborted) return { status: "cancelled" };
+    if (Date.now() > deadline) return { status: "applying" };
     deps.report({ phase: "finalize", message: getTranslations().push.finalize });
 
     let response;
@@ -262,7 +263,7 @@ async function finalizeAndWait(
         return { status: "unconfirmed", error };
       }
       retries += 1;
-      deps.report({ phase: "finalize", message: getTranslations().push.retrying });
+      deps.report({ phase: "retry", message: getTranslations().push.retrying });
       if (!(await sleepUnlessAborted(deps, waitMs))) return { status: "cancelled" };
       if (Date.now() > deadline) return { status: "unconfirmed", error };
       continue;
@@ -301,7 +302,6 @@ async function waitForVerification(
       total: progress.entryCount,
     });
     if (!(await sleepUnlessAborted(deps, waitMs))) return { status: "cancelled" };
-    if (Date.now() > deadline) return { status: "applying" };
     const result = await readStatus(deps, pushId, deadline);
     if (!("state" in result) || result.state !== "verifying" || !result.verification) return result;
     if (result.verification.cursor === progress.cursor) return result;
@@ -313,7 +313,7 @@ function nextInterval(interval: number): number {
   return Math.min(POLL_MAX_INTERVAL_MS, Math.round(interval * 1.5));
 }
 
-/** 初回の問い合わせも再開時も、通信が戻るまで同じ期限内で待つ */
+/** 端末のスリープで期限を過ぎても、復帰後に一度は状況を確認する。期限後は待ち直さない */
 async function readStatus(
   deps: PushDeps,
   pushId: string,
@@ -332,10 +332,9 @@ async function readStatus(
       if (!error.isRetryable || remaining <= 0 || retryAfter > remaining) {
         return { status: "unconfirmed", error };
       }
-      deps.report({ phase: "apply", message: getTranslations().push.retrying });
+      deps.report({ phase: "retry", message: getTranslations().push.retrying });
       const waitMs = retryAfter || Math.min(interval, remaining);
       if (!(await sleepUnlessAborted(deps, waitMs))) return { status: "cancelled" };
-      if (Date.now() > deadline) return { status: "unconfirmed", error };
       interval = nextInterval(interval);
     }
   }
@@ -369,7 +368,6 @@ async function pollUntilApplied(
     if (!(await sleepUnlessAborted(deps, Math.min(interval, remaining)))) {
       return { status: "cancelled" };
     }
-    if (Date.now() > deadline) return { status: "applying", result };
     interval = nextInterval(interval);
     result = await readStatus(deps, pushId, deadline);
   }

@@ -135,6 +135,8 @@ export const en = {
     selectContentRootFirst: "Select a content root in the plugin settings first.",
     checkingConnection: "Checking connection…",
     checkingPreviousPublish: "Checking the status of the previous publish…",
+    retryingPreviousPublish:
+      "Nekote Blog: Could not check the previous publish. Retrying automatically.",
     readingNotes: "Reading notes…",
     readingAssets: "Reading referenced assets…",
     started: (fileCount: number) =>

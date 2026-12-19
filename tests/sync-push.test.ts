@@ -676,18 +676,18 @@ describe("runPush: 適用の待ち", () => {
     expect(outcome).toMatchObject({ status: "failed" });
   });
 
-  it("上限時間まで終端しなければapplyingを返す", async () => {
+  it("待機中に上限時間を過ぎても最後に状況を確認し、処理中ならapplyingを返す", async () => {
     const harness = createHarness({
       begin: [beginResponse()],
       finalize: [enqueued()],
-      status: [statusResponse("transforming"), statusResponse("transforming")],
+      status: [statusResponse("transforming"), statusResponse("published")],
       // 1回のsleepでpollの上限（10分）を超える仮想時間を進める
       advanceMsPerSleep: 20 * 60 * 1000,
     });
 
     const outcome = await runPush(harness.deps, pushInput());
 
-    expect(outcome).toMatchObject({ status: "applying" });
+    expect(outcome).toMatchObject({ status: "applying", result: { state: "published" } });
     expect(harness.sleeps).toEqual([3000]);
   });
 
