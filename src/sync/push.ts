@@ -217,7 +217,8 @@ async function uploadOne(deps: PushDeps, pushId: string, blob: MissingBlob): Pro
     } catch (error) {
       const waitMs = uploadRetryWaitMs(error);
       if (waitMs === null || attempt >= UPLOAD_RETRY_LIMIT || deps.signal.aborted) throw error;
-      await deps.sleep(waitMs);
+      // 待機中に止められたら送り直さない（投げた先の`uploadBlobs`が中断として終える）
+      if (!(await sleepUnlessAborted(deps, waitMs))) throw error;
     }
   }
 }
@@ -225,12 +226,13 @@ async function uploadOne(deps: PushDeps, pushId: string, blob: MissingBlob): Pro
 /** 待てば通る失敗なら待ち時間を返す。`null`は待っても直らない失敗 */
 function uploadRetryWaitMs(error: unknown): number | null {
   if (!(error instanceof NekoteApiError)) return null;
-  // blob putの`blobs_incomplete`は、同じ原本の先行putが処理中という意味（サーバー内部の
-  // 失敗で500を返したputの所有権が残っている）。`finalize`の同じコードと違い、待てば通る
-  const claimed = error.code === "blobs_incomplete";
-  if (!claimed && !error.isRetryable) return null;
+  // blob putの`blobs_incomplete`は、同じ原本の先行putが処理中（サーバー内部の失敗で500を
+  // 返したputの所有権が残っている）のときと、保存先の世代が失効したときの両方で返り、
+  // 端末からは見分けられない。待てば通る前者から復旧するため、回数を限って再試行する
+  const isBlobsIncomplete = error.code === "blobs_incomplete";
+  if (!isBlobsIncomplete && !error.isRetryable) return null;
   if (error.retryAfterSeconds !== undefined) return error.retryAfterSeconds * 1000;
-  return claimed ? UPLOAD_CLAIM_RETRY_INTERVAL_MS : UPLOAD_RETRY_INTERVAL_MS;
+  return isBlobsIncomplete ? UPLOAD_CLAIM_RETRY_INTERVAL_MS : UPLOAD_RETRY_INTERVAL_MS;
 }
 
 /** `true`なら完備確認が終わりenqueued。`false`なら利用者が中断した */

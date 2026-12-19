@@ -678,6 +678,23 @@ describe("runPush: uploadの再試行", () => {
     expect(harness.calls.filter((call) => call === "beginPush")).toHaveLength(1);
   });
 
+  it("再試行の待機中にabortされるとcancelledになり、送り直さない", async () => {
+    const controller = new AbortController();
+    const harness = createHarness({
+      begin: [beginResponse({ missingBlobs: [missingBlob("sha-a")] })],
+      signal: controller.signal,
+      onUpload: () => {
+        throw apiError("rate_limited");
+      },
+      onSleep: () => controller.abort(),
+    });
+
+    const outcome = await runPush(harness.deps, pushInput());
+
+    expect(outcome).toEqual({ status: "cancelled" });
+    expect(harness.uploaded).toEqual(["sha-a"]);
+  });
+
   it("待っても直らない失敗は待たずに、送信済みの件数を添えて投げる", async () => {
     const harness = createHarness({
       begin: [beginResponse({ missingBlobs: [missingBlob("sha-a"), missingBlob("sha-b")] })],
