@@ -3,8 +3,8 @@
 // 契約はspec/obsidian.md「Pushライフサイクルの契約」。ここで守るのは次の3つ。
 //
 // - `confirm`を通るまで原本を1件も送らない
-// - `finalize`の202（完備確認の継続中）は失敗ではない。`retryAfter`のあと同じpushIdで再送する
-// - 中断しても同じmanifestならbeginが処理中のPushへ合流し、不足blobだけを送り直せる
+// - `finalize`の202は完備確認の継続中。`retryAfter`のあとに進み具合を確認する
+// - 中断後は原本の送信中ならbeginで合流し、完備確認に入っていれば同じpushIdで確定を続ける
 //
 // `baseRevision`不一致（409）はここでは自動で上書きしない。呼び出し側が利用者へ
 // 差分を見せて確認を取り、新しいbaseで作り直す。
@@ -15,6 +15,7 @@ import type {
   MissingBlob,
   PushBeginResponse,
   PushStatusResponse,
+  PushVerificationProgress,
   SyncManifest,
 } from "../protocol/types";
 
@@ -51,10 +52,10 @@ export class PushUploadError extends Error {
 const POLL_MIN_INTERVAL_MS = 3_000;
 const POLL_MAX_INTERVAL_MS = 15_000;
 
-/** statusを待つ上限。超えたら「処理中」で返し、次回の実行で続きを見る */
+/** 通信の再試行を含めてstatusを待つ上限 */
 const POLL_TIMEOUT_MS = 10 * 60 * 1000;
 
-/** `sync_run_active`（他の同期Runと衝突）でfinalizeを待ち直す回数 */
+/** 一時的な失敗でfinalizeを待ち直す回数 */
 const FINALIZE_RETRY_LIMIT = 5;
 const FINALIZE_RETRY_INTERVAL_MS = 10_000;
 
@@ -68,17 +69,21 @@ const UPLOAD_RETRY_INTERVAL_MS = 5_000;
 const UPLOAD_CLAIM_RETRY_INTERVAL_MS = 15_000;
 
 export interface PushProgress {
-  phase: "begin" | "upload" | "finalize" | "apply";
+  phase: "begin" | "upload" | "finalize" | "apply" | "retry";
   message: string;
   done?: number;
   total?: number;
 }
 
+type Incomplete =
+  | { status: "cancelled" }
+  | { status: "unconfirmed"; error: NekoteApiError }
+  | { status: "applying"; result?: PushStatusResponse };
+
 export type PushOutcome =
   | { status: "applied"; revision: number; result: PushStatusResponse }
   | { status: "failed"; result: PushStatusResponse }
-  | { status: "applying"; result: PushStatusResponse }
-  | { status: "cancelled" };
+  | Incomplete;
 
 export interface PushDeps {
   client: NekoteApiClient;
@@ -120,9 +125,8 @@ export async function runPush(deps: PushDeps, input: PushInput): Promise<PushOut
 
   // 完備確認が欠落を見つけたら、beginで不足を取り直して送り直す。取り直しても
   // 埋まらない場合はそこで諦める（同じ往復を繰り返さない）
-  let finalized: boolean;
   try {
-    finalized = await finalize(deps, begin, input.manifestHash);
+    return await finalizeAndWait(deps, begin, input.manifestHash);
   } catch (error) {
     if (!(error instanceof NekoteApiError) || error.code !== "blobs_incomplete") throw error;
     // 同じmanifestのbeginは処理中のPushへ合流するが、期限切れなら**新しいPush世代**に
@@ -140,11 +144,8 @@ export async function runPush(deps: PushDeps, input: PushInput): Promise<PushOut
       return { status: "cancelled" };
     }
     if (!(await stageBlobs(deps, begin))) return { status: "cancelled" };
-    finalized = await finalize(deps, begin, input.manifestHash);
+    return finalizeAndWait(deps, begin, input.manifestHash);
   }
-  if (!finalized) return { status: "cancelled" };
-
-  return pollUntilApplied(deps, begin.pushId);
 }
 
 /**
@@ -235,73 +236,140 @@ function uploadRetryWaitMs(error: unknown): number | null {
   return isBlobsIncomplete ? UPLOAD_CLAIM_RETRY_INTERVAL_MS : UPLOAD_RETRY_INTERVAL_MS;
 }
 
-/** `true`なら完備確認が終わりenqueued。`false`なら利用者が中断した */
-async function finalize(
+/** 同じPushの確定を繰り返しても、サーバーは重複して適用しない */
+async function finalizeAndWait(
   deps: PushDeps,
-  begin: PushBeginResponse,
+  { pushId, baseRevision }: Pick<PushBeginResponse, "pushId" | "baseRevision">,
   manifestHash: string,
-): Promise<boolean> {
+  deadline = Date.now() + POLL_TIMEOUT_MS,
+): Promise<PushOutcome> {
   let retries = 0;
   for (;;) {
-    if (deps.signal.aborted) return false;
+    if (deps.signal.aborted) return { status: "cancelled" };
+    if (Date.now() > deadline) return { status: "applying" };
     deps.report({ phase: "finalize", message: getTranslations().push.finalize });
 
     let response;
     try {
-      response = await deps.client.finalizePush({
-        pushId: begin.pushId,
-        manifestHash,
-        baseRevision: begin.baseRevision,
-      });
+      response = await deps.client.finalizePush({ pushId, manifestHash, baseRevision });
     } catch (error) {
-      // 別の同期が動いている間は受け付けられない。終わるのを待って同じpushIdで再送する
-      if (
-        error instanceof NekoteApiError &&
-        error.code === "sync_run_active" &&
-        retries < FINALIZE_RETRY_LIMIT
-      ) {
-        retries += 1;
-        const waitMs = (error.retryAfterSeconds ?? 0) * 1000 || FINALIZE_RETRY_INTERVAL_MS;
-        if (!(await sleepUnlessAborted(deps, waitMs))) return false;
-        continue;
+      if (deps.signal.aborted) return { status: "cancelled" };
+      if (!(error instanceof NekoteApiError)) throw error;
+      // 応答を受け取れない間に完了したPushは、finalizeが404でもstatusは読める
+      if (error.code === "push_not_found") return pollUntilApplied(deps, pushId);
+      if (error.code === "blobs_incomplete" || error.code === "revision_conflict") throw error;
+      const waitMs = (error.retryAfterSeconds ?? 0) * 1000 || FINALIZE_RETRY_INTERVAL_MS;
+      if (!error.isRetryable || retries >= FINALIZE_RETRY_LIMIT || Date.now() + waitMs > deadline) {
+        return { status: "unconfirmed", error };
       }
-      throw error;
+      retries += 1;
+      deps.report({ phase: "retry", message: getTranslations().push.retrying });
+      if (!(await sleepUnlessAborted(deps, waitMs))) return { status: "cancelled" };
+      if (Date.now() > deadline) return { status: "unconfirmed", error };
+      continue;
     }
 
-    if (response.state === "enqueued") return true;
+    if (response.state === "enqueued") return pollUntilApplied(deps, pushId);
 
-    deps.report({
-      phase: "finalize",
-      message: getTranslations().push.finalize,
-      done: response.verification.verifiedEntryCount,
-      total: response.verification.entryCount,
-    });
-    if (!(await sleepUnlessAborted(deps, response.verification.retryAfter * 1000))) return false;
+    const result = await waitForVerification(deps, pushId, response.verification, deadline);
+    if (!("state" in result)) return result;
+    // 欠落を見つけてconfirmedに戻った場合も、finalizeで不足の詳細を取り直す
+    if (
+      result.state !== "verifying" &&
+      result.state !== "verified" &&
+      result.state !== "confirmed"
+    ) {
+      return pollUntilApplied(deps, pushId, deadline, result);
+    }
   }
 }
 
-/** 変換・公開が終わるまでstatusを見る。上限まで待っても終わらなければ「処理中」で返す */
-async function pollUntilApplied(deps: PushDeps, pushId: string): Promise<PushOutcome> {
-  if (deps.signal.aborted) return { status: "cancelled" };
+/** サーバー側で確認が進んでいる間は任せる。止まったら呼び出し元で同じfinalizeを再送する */
+async function waitForVerification(
+  deps: PushDeps,
+  pushId: string,
+  progress: PushVerificationProgress,
+  deadline: number,
+): Promise<PushStatusResponse | Incomplete> {
+  for (;;) {
+    if (deps.signal.aborted) return { status: "cancelled" };
+    const waitMs = progress.retryAfter * 1000;
+    if (Date.now() + waitMs > deadline) return { status: "applying" };
+    deps.report({
+      phase: "finalize",
+      message: getTranslations().push.finalize,
+      done: progress.verifiedEntryCount,
+      total: progress.entryCount,
+    });
+    if (!(await sleepUnlessAborted(deps, waitMs))) return { status: "cancelled" };
+    const result = await readStatus(deps, pushId, deadline);
+    if (!("state" in result) || result.state !== "verifying" || !result.verification) return result;
+    if (result.verification.cursor === progress.cursor) return result;
+    progress = result.verification;
+  }
+}
 
-  const deadline = Date.now() + POLL_TIMEOUT_MS;
+function nextInterval(interval: number): number {
+  return Math.min(POLL_MAX_INTERVAL_MS, Math.round(interval * 1.5));
+}
+
+/** 端末のスリープで期限を過ぎても、復帰後に一度は状況を確認する。期限後は待ち直さない */
+async function readStatus(
+  deps: PushDeps,
+  pushId: string,
+  deadline: number,
+): Promise<PushStatusResponse | Incomplete> {
   let interval = POLL_MIN_INTERVAL_MS;
-  let result = await deps.client.getPushStatus(pushId);
+  while (!deps.signal.aborted) {
+    try {
+      const result = await deps.client.getPushStatus(pushId);
+      return deps.signal.aborted ? { status: "cancelled" } : result;
+    } catch (error) {
+      if (deps.signal.aborted) return { status: "cancelled" };
+      if (!(error instanceof NekoteApiError)) throw error;
+      const remaining = deadline - Date.now();
+      const retryAfter = (error.retryAfterSeconds ?? 0) * 1000;
+      if (!error.isRetryable || remaining <= 0 || retryAfter > remaining) {
+        return { status: "unconfirmed", error };
+      }
+      deps.report({ phase: "retry", message: getTranslations().push.retrying });
+      const waitMs = retryAfter || Math.min(interval, remaining);
+      if (!(await sleepUnlessAborted(deps, waitMs))) return { status: "cancelled" };
+      interval = nextInterval(interval);
+    }
+  }
+  return { status: "cancelled" };
+}
+
+/** サーバーが処理中と応答したまま時間切れになったときだけapplyingを返す */
+async function pollUntilApplied(
+  deps: PushDeps,
+  pushId: string,
+  deadline = Date.now() + POLL_TIMEOUT_MS,
+  initial?: PushStatusResponse,
+): Promise<PushOutcome> {
+  let interval = POLL_MIN_INTERVAL_MS;
+  let result = initial ?? (await readStatus(deps, pushId, deadline));
 
   for (;;) {
+    if (!("state" in result)) return result;
     if (result.state === "succeeded") {
-      return { status: "applied", revision: result.appliedRevision, result };
+      // 通信が戻るまでに他端末が反映すると、appliedRevisionはこのPushより先に進んでいる
+      const revision = result.targetRevision ?? result.appliedRevision;
+      return { status: "applied", revision, result };
     }
     if (result.state === "failed" || result.state === "expired") {
       return { status: "failed", result };
     }
-    if (Date.now() >= deadline) return { status: "applying", result };
-    if (deps.signal.aborted) return { status: "cancelled" };
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return { status: "applying", result };
 
     deps.report({ phase: "apply", message: getTranslations().push.apply });
-    if (!(await sleepUnlessAborted(deps, interval))) return { status: "cancelled" };
-    interval = Math.min(POLL_MAX_INTERVAL_MS, Math.round(interval * 1.5));
-    result = await deps.client.getPushStatus(pushId);
+    if (!(await sleepUnlessAborted(deps, Math.min(interval, remaining)))) {
+      return { status: "cancelled" };
+    }
+    interval = nextInterval(interval);
+    result = await readStatus(deps, pushId, deadline);
   }
 }
 
@@ -311,30 +379,38 @@ async function sleepUnlessAborted(deps: PushDeps, milliseconds: number): Promise
   return !deps.signal.aborted;
 }
 
-/** 中断した反映の続きを見る。終端していれば結果を、まだ動いていれば`applying`を返す */
+/** 走査からやり直せる場合だけnullを返す */
 export async function resumePush(deps: PushDeps, pushId: string): Promise<PushOutcome | null> {
-  let result: PushStatusResponse;
-  try {
-    result = await deps.client.getPushStatus(pushId);
-  } catch (error) {
-    // 期限切れ・削除済みのPushはもう追えない。次のPushを普通に始めればよい
-    if (error instanceof NekoteApiError && error.code === "push_not_found") return null;
-    throw error;
+  const deadline = Date.now() + POLL_TIMEOUT_MS;
+  let result = await readStatus(deps, pushId, deadline);
+  if ("state" in result && result.state === "verifying" && result.verification) {
+    result = await waitForVerification(deps, pushId, result.verification, deadline);
+  }
+  if (!("state" in result)) {
+    if (result.status === "unconfirmed" && result.error.code === "push_not_found") return null;
+    return result;
   }
 
   switch (result.state) {
-    case "succeeded":
-      return { status: "applied", revision: result.appliedRevision, result };
-    case "failed":
-    case "expired":
-      return { status: "failed", result };
     case "preflight":
     case "confirmed":
+      return null;
     case "verifying":
     case "verified":
-      // まだ原本を送っている途中。走査からやり直して同じmanifestならbeginが合流する
-      return null;
+      // 完備確認に入るとbeginは合流できない。前回の内容のまま確定を続ける
+      try {
+        return await finalizeAndWait(
+          deps,
+          { pushId, baseRevision: result.baseRevision },
+          result.manifestHash,
+          deadline,
+        );
+      } catch (error) {
+        // 欠落を見つけたPushはconfirmedに戻る。走査からやり直して不足を補う
+        if (error instanceof NekoteApiError && error.code === "blobs_incomplete") return null;
+        throw error;
+      }
     default:
-      return pollUntilApplied(deps, pushId);
+      return pollUntilApplied(deps, pushId, deadline, result);
   }
 }

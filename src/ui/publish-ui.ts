@@ -2,7 +2,7 @@
 //
 // 進捗を通知（Notice）で出すと、右上のボタンに重なって操作を妨げる。消える時間を付けると、
 // 送信が長いときに途中から何も見えなくなる。**途中経過はステータスバーにだけ出す**。
-// モバイルにはステータスバーが無いので、開始の合図と結果だけが見える。
+// モバイルにはステータスバーが無いので、送信開始や前回の反映を再試行するときの合図と結果だけが見える。
 import { Notice, type App } from "obsidian";
 import type { ConfirmRequest, PublishReport, PublishUi } from "../sync/publish";
 import { confirmWithModal } from "./confirm-modal";

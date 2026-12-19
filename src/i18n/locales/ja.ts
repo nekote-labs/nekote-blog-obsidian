@@ -128,6 +128,7 @@ export const ja = {
       "Nekote Blog: 先にObsidianの設定画面でコンテンツルートを選んでください。",
     checkingConnection: "接続を確認しています…",
     checkingPreviousPublish: "前回の反映の状況を確認しています…",
+    retryingPreviousPublish: "Nekote Blog: 前回の反映状況を確認できません。自動で再試行します。",
     readingNotes: "ノートを読み取っています…",
     readingAssets: "参照ファイルを読み取っています…",
     started: (fileCount: number) =>
@@ -232,6 +233,7 @@ export const ja = {
         someFailed: "前回の反映で一部の記事を反映できませんでした",
         failed: "前回の反映に失敗しました",
         applying: "前回の反映を処理しています",
+        unconfirmed: "前回の反映結果を確認できませんでした",
         retry: "今回は新たに送信していません。変更を反映するには、もう一度実行してください。",
         wait: "今回は新たに送信していません。しばらく待ってから、もう一度反映を実行してください。",
       },
@@ -241,6 +243,7 @@ export const ja = {
       },
       failed: "反映できませんでした",
       applying: "Nekote Blogで反映しています",
+      unconfirmed: "反映結果を確認できませんでした",
       applyingDetail: "送信は完了しました。次に反映を実行すると、まず今回の処理状況を確認します。",
       stopped: "反映を中止しました",
       uploadStopped: "ファイルの送信が途中で止まりました",
@@ -259,6 +262,7 @@ export const ja = {
     upload: "ファイルを送信しています…",
     finalize: "送信内容を確認しています…",
     apply: "ブログへ反映しています…",
+    retrying: "しばらく待ってから再試行します…",
   },
 
   scan: {

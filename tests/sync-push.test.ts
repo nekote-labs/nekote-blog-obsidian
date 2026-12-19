@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NekoteApiClient } from "../src/api/client";
+import { networkError } from "../src/protocol/errors";
 import type {
   BlobUploadResponse,
   MissingBlob,
@@ -381,18 +382,29 @@ describe("runPush: 原本の送信", () => {
 });
 
 describe("runPush: finalize", () => {
-  it("202（verifying）の間はretryAfterだけ待って同じpushIdで再送する", async () => {
+  it("202の後は処理が進んでいる間は待ち、確認完了後に同じpushIdで確定する", async () => {
     const harness = createHarness({
       begin: [beginResponse()],
       finalize: [verifying(30), enqueued()],
-      status: [statusResponse("succeeded")],
+      status: [
+        statusResponse("verifying", {
+          verification: {
+            cursor: 1000,
+            verifiedEntryCount: 1000,
+            entryCount: 1200,
+            retryAfter: 30,
+          },
+        }),
+        statusResponse("verified"),
+        statusResponse("succeeded"),
+      ],
     });
 
     const outcome = await runPush(harness.deps, pushInput());
 
     expect(outcome).toMatchObject({ status: "applied" });
     expect(harness.finalizeInputs.map((input) => input.pushId)).toEqual([PUSH_ID, PUSH_ID]);
-    expect(harness.sleeps).toEqual([30_000]);
+    expect(harness.sleeps).toEqual([30_000, 30_000]);
     expect(harness.progress).toContainEqual({
       phase: "finalize",
       message: "Verifying files…",
@@ -544,18 +556,31 @@ describe("runPush: finalize", () => {
     expect(harness.sleeps).toEqual([3000]);
   });
 
-  it("sync_run_activeが続いて上限回数を超えたらエラーを投げる", async () => {
+  it("sync_run_activeが上限まで続いたら、理由を添えて結果未確認にする", async () => {
     const harness = createHarness({
       begin: [beginResponse()],
       finalize: Array.from({ length: 6 }, () => apiError("sync_run_active")),
     });
 
-    const error = await catchApiError(() => runPush(harness.deps, pushInput()));
-
-    expect(error.code).toBe("sync_run_active");
+    const outcome = await runPush(harness.deps, pushInput());
+    expect(outcome).toMatchObject({ status: "unconfirmed", error: { code: "sync_run_active" } });
     // 5回だけ待ち直し、6回目の失敗で諦める。retryAfterが無いときは既定の10秒
     expect(harness.sleeps).toEqual([10_000, 10_000, 10_000, 10_000, 10_000]);
     expect(harness.calls.filter((call) => call === `finalizePush:${PUSH_ID}`)).toHaveLength(6);
+  });
+
+  it("finalizeの応答を失い、再送時に既に終端していたらstatusで結果を確認する", async () => {
+    const harness = createHarness({
+      begin: [beginResponse()],
+      finalize: [networkError("offline"), apiError("push_not_found")],
+      status: [statusResponse("succeeded")],
+    });
+
+    const outcome = await runPush(harness.deps, pushInput());
+
+    expect(outcome).toMatchObject({ status: "applied", revision: 13 });
+    expect(harness.finalizeInputs.map((input) => input.pushId)).toEqual([PUSH_ID, PUSH_ID]);
+    expect(harness.sleeps).toEqual([10_000]);
   });
 
   it("完備確認の待機中にabortされるとcancelledになり、再送しない", async () => {
@@ -576,6 +601,52 @@ describe("runPush: finalize", () => {
 });
 
 describe("runPush: 適用の待ち", () => {
+  it("初回も処理中も一時的な失敗を待ち直し、同じPushの結果を取得する", async () => {
+    const harness = createHarness({
+      begin: [beginResponse()],
+      finalize: [enqueued()],
+      status: [
+        networkError("offline"),
+        statusResponse("transforming"),
+        apiError("rate_limited", 20),
+        statusResponse("succeeded"),
+      ],
+    });
+
+    const outcome = await runPush(harness.deps, pushInput());
+
+    expect(outcome).toMatchObject({ status: "applied", revision: 13 });
+    expect(harness.sleeps).toEqual([3000, 3000, 20_000]);
+    expect(harness.finalizeInputs).toHaveLength(1);
+  });
+
+  it("処理中に通信が切れたまま開始から10分経ったら、処理中と断定しない", async () => {
+    const harness = createHarness({
+      begin: [beginResponse()],
+      finalize: [enqueued()],
+      status: [statusResponse("transforming"), networkError("offline"), networkError("offline")],
+      advanceMsPerSleep: 5 * 60 * 1000,
+    });
+
+    const outcome = await runPush(harness.deps, pushInput());
+
+    expect(outcome).toMatchObject({ status: "unconfirmed", error: { status: 0 } });
+    expect(harness.sleeps).toHaveLength(2);
+  });
+
+  it("認証切れは待たずに理由を返す", async () => {
+    const harness = createHarness({
+      begin: [beginResponse()],
+      finalize: [enqueued()],
+      status: [apiError("unauthorized")],
+    });
+
+    const outcome = await runPush(harness.deps, pushInput());
+
+    expect(outcome).toMatchObject({ status: "unconfirmed", error: { code: "unauthorized" } });
+    expect(harness.sleeps).toEqual([]);
+  });
+
   it("終わるまでpollし、間隔を伸ばしながら待つ", async () => {
     const harness = createHarness({
       begin: [beginResponse()],
@@ -605,27 +676,30 @@ describe("runPush: 適用の待ち", () => {
     expect(outcome).toMatchObject({ status: "failed" });
   });
 
-  it("上限時間まで終端しなければapplyingを返す", async () => {
+  it("待機中に上限時間を過ぎても最後に状況を確認し、処理中ならapplyingを返す", async () => {
     const harness = createHarness({
       begin: [beginResponse()],
       finalize: [enqueued()],
-      status: [statusResponse("transforming"), statusResponse("transforming")],
+      status: [statusResponse("transforming"), statusResponse("published")],
       // 1回のsleepでpollの上限（10分）を超える仮想時間を進める
       advanceMsPerSleep: 20 * 60 * 1000,
     });
 
     const outcome = await runPush(harness.deps, pushInput());
 
-    expect(outcome).toMatchObject({ status: "applying" });
+    expect(outcome).toMatchObject({ status: "applying", result: { state: "published" } });
     expect(harness.sleeps).toEqual([3000]);
   });
 
-  it("status待機中にabortされるとcancelledになり、pollを止める", async () => {
+  it.each([
+    ["処理中", statusResponse("transforming")],
+    ["通信失敗", networkError("offline")],
+  ] as const)("%sの待機中に停止されたら、問い合わせを続けない", async (_, first) => {
     const controller = new AbortController();
     const harness = createHarness({
       begin: [beginResponse()],
       finalize: [enqueued()],
-      status: [statusResponse("transforming"), statusResponse("succeeded")],
+      status: [first, statusResponse("succeeded")],
       signal: controller.signal,
       onSleep: () => controller.abort(),
     });
@@ -743,7 +817,7 @@ describe("resumePush", () => {
     expect(outcome).toMatchObject({ status: "failed" });
   });
 
-  it.each(["preflight", "confirmed", "verifying", "verified"] as const)(
+  it.each(["preflight", "confirmed"] as const)(
     "%sならnullを返す（走査からやり直して同じPushへ合流する）",
     async (state) => {
       const harness = createHarness({ status: [statusResponse(state)] });
@@ -751,6 +825,31 @@ describe("resumePush", () => {
       expect(await resumePush(harness.deps, PUSH_ID)).toBeNull();
     },
   );
+
+  it("前回の完備確認が進む間は待ち、止まったら同じ内容で確定を再開する", async () => {
+    const previous = { pushId: "previous", baseRevision: 7, manifestHash: "previous-hash" };
+    const progress = (cursor: number) =>
+      statusResponse("verifying", {
+        ...previous,
+        verification: { cursor, verifiedEntryCount: cursor, entryCount: 1200, retryAfter: 30 },
+      });
+    const harness = createHarness({
+      status: [
+        progress(500),
+        progress(1000),
+        progress(1000),
+        statusResponse("succeeded", previous),
+      ],
+      finalize: [enqueued()],
+    });
+
+    const outcome = await resumePush(harness.deps, previous.pushId);
+
+    expect(outcome).toMatchObject({ status: "applied" });
+    expect(harness.sleeps).toEqual([30_000, 30_000]);
+    expect(harness.finalizeInputs).toEqual([previous]);
+    expect(harness.manifests).toEqual([]);
+  });
 
   it("push_not_foundならnullを返す", async () => {
     const harness = createHarness({ status: [apiError("push_not_found")] });

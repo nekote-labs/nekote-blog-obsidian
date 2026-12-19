@@ -456,6 +456,24 @@ describe("NekoteApiClient: エラー応答", () => {
 });
 
 describe("NekoteApiClient: 成功応答の異常", () => {
+  it("状態がない応答を反映結果として返さず、再試行できるエラーにする", async () => {
+    const { client } = setup([ok({ status: "applied" })]);
+
+    const error = await catchApiError(() => client.getPushStatus("push-1"));
+
+    expect(error).toMatchObject({ status: 0, code: null, isRetryable: true });
+  });
+
+  it("完備確認の待ち時間がない応答では、すぐに確定を再送させない", async () => {
+    const { client } = setup([ok({ state: "verifying", verification: {} })]);
+
+    const error = await catchApiError(() =>
+      client.finalizePush({ pushId: "push-1", manifestHash: "hash-1", baseRevision: 12 }),
+    );
+
+    expect(error).toMatchObject({ status: 0, code: null, isRetryable: true });
+  });
+
   it("200でbodyが空ならstatus 0のNekoteApiErrorになる", async () => {
     const harness = setup([{ status: 200, text: "" }]);
 

@@ -16,6 +16,7 @@ import type {
   PushConfirmResponse,
   PushFinalizeResponse,
   PushStatusResponse,
+  PushVerificationProgress,
   SyncManifest,
 } from "../protocol/types";
 
@@ -150,14 +151,14 @@ export class NekoteApiClient {
 
   /**
    * 完備確認とQueue投入。**202は失敗ではない**（完備確認の継続中）。
-   * 呼び出し側は`verification.retryAfter`のあと同じpushIdで再送する。
+   * 呼び出し側は`verification.retryAfter`のあと同じpushIdで進捗を確認する。
    */
   async finalizePush(input: {
     pushId: string;
     manifestHash: string;
     baseRevision: number;
   }): Promise<PushFinalizeResponse> {
-    return this.requestJson<PushFinalizeResponse>({
+    const response = await this.requestJson<PushFinalizeResponse>({
       method: "POST",
       path: `/pushes/${encodeURIComponent(input.pushId)}/finalize`,
       auth: "bearer",
@@ -167,14 +168,27 @@ export class NekoteApiClient {
         baseRevision: input.baseRevision,
       },
     });
+    if (response?.state === "enqueued") return response;
+    if (response?.state !== "verifying" || !hasRetryInterval(response.verification)) {
+      throw networkError(getTranslations().api.unreadableResponse);
+    }
+    return response;
   }
 
   async getPushStatus(pushId: string): Promise<PushStatusResponse> {
-    return this.requestJson<PushStatusResponse>({
+    const response = await this.requestJson<PushStatusResponse>({
       method: "GET",
       path: `/pushes/${encodeURIComponent(pushId)}`,
       auth: "bearer",
     });
+    if (
+      typeof response?.state !== "string" ||
+      response.state.length === 0 ||
+      (response.state === "verifying" && !hasRetryInterval(response.verification))
+    ) {
+      throw networkError(getTranslations().api.unreadableResponse);
+    }
+    return response;
   }
 
   async getAppliedManifest(): Promise<AppliedManifestResponse> {
@@ -266,6 +280,11 @@ export class NekoteApiClient {
     if (response.status >= 400) throw toApiError(response);
     return response;
   }
+}
+
+/** 待ち時間の欠落を0秒扱いにすると、完備確認を休みなく繰り返してしまう */
+function hasRetryInterval(progress: PushVerificationProgress | undefined): boolean {
+  return !!progress && Number.isSafeInteger(progress.retryAfter) && progress.retryAfter > 0;
 }
 
 function toApiError(response: HttpResponse): NekoteApiError {
