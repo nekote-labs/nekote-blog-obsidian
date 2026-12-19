@@ -48,6 +48,7 @@ export function createPublishUi(app: App): DisposablePublishUi {
       hideProgress();
       const quiet =
         report.outcome === "applied" &&
+        !report.hasArticleErrors &&
         report.articles.every((article) => article.issues.length === 0) &&
         (report.samples ?? []).length === 0;
       if (quiet) {

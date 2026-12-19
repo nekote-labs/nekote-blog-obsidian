@@ -148,7 +148,7 @@ export const ja = {
       title: publishAll,
       summary: (publishedCount: number, draftCount: number) =>
         `公開${publishedCount}件 / 下書き${draftCount}件`,
-      note: "反映対象から外れた記事は、ブログから削除されます。",
+      deletedArticles: "ブログから削除される記事",
       confirmLabel: "全体を反映する",
     },
     partial: {
@@ -216,12 +216,16 @@ export const ja = {
         `追加${added}件 / 更新${updated}件 / 削除${deleted}件 / 変更なし${unchanged}件`,
       filesToSend: (count: number, size: string) => `送信するファイル: ${count}件（${size}）`,
       confirmLabel: "反映する",
+      replaceLabel: "全記事を置き換える",
     },
     report: {
       applied: "反映しました",
+      appliedCount: (count: number) => `${count}件の記事を反映しました`,
+      someFailed: "一部の記事を反映できませんでした",
       previous: {
         applied: "前回の反映が完了しました（全体）",
         partialApplied: "前回の反映が完了しました（ノート1件）",
+        someFailed: "前回の反映で一部の記事を反映できませんでした",
         failed: "前回の反映に失敗しました",
         applying: "前回の反映を処理しています",
         retry: "今回は新たに送信していません。変更を反映するには、もう一度実行してください。",
@@ -346,12 +350,11 @@ export const ja = {
   },
 
   reportModal: {
-    check: "確認してください",
-    needAttention: (count: number) => `確認が必要な記事${count}件`,
-    messages: "確認事項",
-    error: "エラー",
-    warning: "警告",
-    article: (title: string, path: string) => `${title}（${path}）`,
+    errors: "反映時のエラー",
+    noteErrors: "ノート内のエラー",
+    warnings: "お知らせ",
+    conversions: (count: number) => `${count}件の記事に変換時のお知らせがあります。`,
+    article: (title: string, count: number) => `${title}（${count}件）`,
   },
 
   imageModal: {

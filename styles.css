@@ -28,6 +28,16 @@
   overflow-wrap: anywhere;
 }
 
+.nekote-blog-conversions {
+  list-style: none;
+  padding-inline-start: 0;
+  overflow-wrap: anywhere;
+}
+
+.nekote-blog-conversions .nekote-blog-description {
+  margin-block: var(--size-4-1);
+}
+
 .nekote-blog-section {
   margin-bottom: var(--size-4-2);
 }

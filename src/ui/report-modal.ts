@@ -5,11 +5,9 @@
 import { Modal, type App } from "obsidian";
 import { getTranslations } from "../i18n";
 import type { PublishReport } from "../sync/publish";
-import type { ScannedArticle } from "../sync/scan";
 import { appendTruncatedItems } from "./truncated-list";
 
-/** 一覧に並べる記事の最大数。多いときは件数だけ見せる（モーダルが読めなくなるため） */
-const MAX_LISTED_ARTICLES = 30;
+const MAX_LISTED_ITEMS = 30;
 
 class ReportModal extends Modal {
   private readonly report: PublishReport;
@@ -31,33 +29,42 @@ class ReportModal extends Modal {
       contentEl.createEl("p", { text: this.report.nextStep });
     }
 
-    const flagged = this.report.articles.filter((article) => article.issues.length > 0);
-    if (flagged.length > 0) {
-      const singleArticle = this.report.articles.length === 1 ? flagged[0] : undefined;
-      contentEl.createEl("h4", {
-        text: singleArticle === undefined ? t.needAttention(flagged.length) : t.check,
-      });
-      const list = contentEl.createEl("ul", { cls: "nekote-blog-list" });
-      if (singleArticle !== undefined) {
-        appendIssues(list, singleArticle);
-      } else {
-        appendTruncatedItems(list, flagged, MAX_LISTED_ARTICLES, (article) =>
-          appendArticle(list, article),
-        );
+    const samples = this.report.samples ?? [];
+    const errors = samples.filter((sample) => sample.kind === "error");
+    const noteErrors: ReportMessage[] = [];
+    const conversions = [];
+    for (const article of this.report.articles) {
+      const messages = [];
+      for (const { level, message } of article.issues) {
+        if (level === "warning") {
+          messages.push(message);
+        } else if (
+          !errors.some((error) => error.path === article.path && error.message === message)
+        ) {
+          noteErrors.push({ path: article.path, message });
+        }
       }
+      if (messages.length > 0) conversions.push({ article, messages });
     }
 
-    const samples = this.report.samples ?? [];
-    if (samples.length > 0) {
-      contentEl.createEl("h4", { text: t.messages });
-      const list = contentEl.createEl("ul", { cls: "nekote-blog-list" });
-      for (const sample of samples) {
-        const label = sample.kind === "error" ? t.error : t.warning;
-        list.createEl("li", {
-          text: `${label}: ${sample.path === undefined ? "" : `${sample.path} — `}${sample.message}`,
-        });
-      }
-    }
+    appendMessages(contentEl, t.errors, errors, "nekote-blog-issue-error");
+    appendMessages(contentEl, t.noteErrors, noteErrors, "nekote-blog-issue-error");
+    appendMessages(
+      contentEl,
+      t.warnings,
+      samples.filter((sample) => sample.kind === "warning"),
+    );
+    if (conversions.length === 0) return;
+
+    contentEl.createEl("p", { text: t.conversions(conversions.length) });
+    const list = contentEl.createEl("ul", { cls: "nekote-blog-conversions" });
+    appendTruncatedItems(list, conversions, MAX_LISTED_ITEMS, ({ article, messages }) => {
+      const details = list.createEl("li").createEl("details", { cls: "nekote-blog-section" });
+      details.createEl("summary", { text: t.article(article.title, messages.length) });
+      details.createDiv({ cls: "nekote-blog-description", text: article.path });
+      const issues = details.createEl("ul", { cls: "nekote-blog-list" });
+      for (const message of messages) issues.createEl("li", { text: message });
+    });
   }
 
   onClose(): void {
@@ -65,20 +72,23 @@ class ReportModal extends Modal {
   }
 }
 
-function appendArticle(list: HTMLElement, article: ScannedArticle): void {
-  const item = list.createEl("li");
-  item.createDiv({ text: getTranslations().reportModal.article(article.title, article.path) });
-  const issues = item.createEl("ul", { cls: "nekote-blog-list" });
-  appendIssues(issues, article);
+interface ReportMessage {
+  path?: string;
+  message: string;
 }
 
-function appendIssues(list: HTMLElement, article: ScannedArticle): void {
-  for (const issue of article.issues) {
-    list.createEl("li", {
-      cls: issue.level === "error" ? "nekote-blog-issue-error" : undefined,
-      text: issue.message,
-    });
-  }
+function appendMessages(
+  contentEl: HTMLElement,
+  title: string,
+  messages: ReportMessage[],
+  cls?: string,
+): void {
+  if (messages.length === 0) return;
+  contentEl.createEl("h4", { cls, text: title });
+  const list = contentEl.createEl("ul", { cls: "nekote-blog-list" });
+  appendTruncatedItems(list, messages, MAX_LISTED_ITEMS, ({ path, message }) => {
+    list.createEl("li", { text: path === undefined ? message : `${path} — ${message}` });
+  });
 }
 
 export function showReportModal(app: App, report: PublishReport): void {

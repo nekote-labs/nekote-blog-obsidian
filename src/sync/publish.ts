@@ -27,7 +27,7 @@ import type {
 import type { PluginSettings } from "../storage/plugin-data";
 import type { SecretStore } from "../storage/secrets";
 import type { VaultGateway } from "../vault/gateway";
-import { buildSyncManifest, diffAgainstApplied } from "./manifest";
+import { buildSyncManifest, diffAgainstApplied, type ManifestDiff } from "./manifest";
 import {
   PushModeMismatchError,
   PushUploadError,
@@ -70,6 +70,8 @@ export interface ConfirmRequest {
 export interface PublishReport {
   outcome: PushOutcome["status"];
   headline: string;
+  /** 反映自体は完了しても、一部の記事だけ失敗することがある */
+  hasArticleErrors?: boolean;
   /** 成功通知だけで終わる場合も利用者に伝える案内 */
   nextStep?: string;
   paragraphs: string[];
@@ -139,31 +141,36 @@ async function publishAll(
   const scan = await scan_(deps, contentRoot);
   if (scan === null) return;
 
-  if (!(await confirmServerRevision(deps, connection.source, scan))) return;
+  const { source, blog } = connection;
+  const initialConnect = source.kind !== "obsidian" || source.vaultId !== vaultId;
 
-  // サーバーにこのvaultの確定済みsourceが無い（初回接続・別ソースからの切替・
-  // 別vaultとして接続中）なら、beginのpreflightが必ず追加確認を返す。ここでも
-  // 確認すると同じ内容を2回聞くことになるので、件数の正確なサーバー側の1回に寄せる
-  const initialConnect =
-    connection.source.kind !== "obsidian" || connection.source.vaultId !== vaultId;
-  // どの導線（設定画面・コマンド・リボン・ノート上のボタン）から来ても、
-  // 送信の直前に必ず1回確認する。1クリックでPushまで進ませない
-  if (!initialConnect && !(await deps.ui.confirm(publishConfirmRequest(scan, connection.blog)))) {
-    return;
+  // 確認前にこの端末のファイル名を送らずに済むよう、適用済みの記事一覧を取得して比べる。
+  // 別vaultへの切替も初回扱いで、旧vaultのrevisionや記事一覧を引き継がない
+  if (!initialConnect) {
+    deps.ui.progress(getTranslations().push.begin);
+    const applied = await deps.client.getAppliedManifest();
+    const diff = diffAgainstApplied(scan.entries, applied.entries);
+    const lastPush = deps.settings().lastPush;
+    if (lastPush !== null && source.appliedRevision !== lastPush.revision) {
+      const title = getTranslations().publish.overwrite.publishedFromAnotherDevice;
+      if (!(await deps.ui.confirm(overwriteRequest(diff, title)))) return;
+    }
+    if (!(await deps.ui.confirm(publishConfirmRequest(scan, blog, diff)))) return;
   }
 
-  const baseRevision =
-    connection.source.kind === "obsidian" ? connection.source.appliedRevision : 0;
   const outcome = await push(deps, scan, {
     vaultId,
-    baseRevision,
-    blog: connection.blog,
+    baseRevision: initialConnect ? 0 : source.appliedRevision,
+    blog,
     mode: "full",
     // 送信前の確認を省いたぶん、サーバーが求めなくてもpreflightの確認を1回出す
     requireConfirmation: initialConnect,
     confirmConflict: (applied) =>
       deps.ui.confirm(
-        overwriteRequest(scan, applied, getTranslations().publish.overwrite.anotherPublishApplied),
+        overwriteRequest(
+          diffAgainstApplied(scan.entries, applied.entries),
+          getTranslations().publish.overwrite.anotherPublishApplied,
+        ),
       ),
   });
   await reportOutcome(deps, scan, outcome, { recordLastPush: true });
@@ -303,12 +310,23 @@ function scanConfirmRequest(
   };
 }
 
-function publishConfirmRequest(scan: ScanResult, blog: ConnectionBlog): ConfirmRequest {
-  const t = getTranslations().publish.confirmPublish;
+function publishConfirmRequest(
+  scan: ScanResult,
+  blog: ConnectionBlog,
+  diff: ManifestDiff,
+): ConfirmRequest {
+  const { confirmPublish: t, preflight } = getTranslations().publish;
   const { summary } = scan;
+  const added = diff.added.length;
+  const updated = diff.updated.length;
   return {
     title: t.title,
-    paragraphs: [describeBlog(blog), t.summary(summary.publishedCount, summary.draftCount), t.note],
+    paragraphs: [
+      describeBlog(blog),
+      t.summary(summary.publishedCount, summary.draftCount),
+      preflight.counts(added, updated, diff.deleted.length, scan.articles.length - added - updated),
+    ],
+    sections: [{ title: t.deletedArticles, items: diff.deleted }],
     confirmLabel: t.confirmLabel,
   };
 }
@@ -400,32 +418,8 @@ async function confirmContentRootChange(
   });
 }
 
-/**
- * サーバーのrevisionがローカルの記録と違う（他の端末が反映した）ときの確認。
- *
- * ここで止めないと、別端末の変更を知らないまま古いvaultの内容で上書きしてしまう
- */
-async function confirmServerRevision(
-  deps: PublishDeps,
-  source: ConnectionSource,
-  scan: ScanResult,
-): Promise<boolean> {
-  const lastPush = deps.settings().lastPush;
-  if (lastPush === null || source.kind !== "obsidian") return true;
-  if (source.appliedRevision === lastPush.revision) return true;
-
-  const applied = await deps.client.getAppliedManifest();
-  const t = getTranslations().publish;
-  return deps.ui.confirm(overwriteRequest(scan, applied, t.overwrite.publishedFromAnotherDevice));
-}
-
-function overwriteRequest(
-  scan: ScanResult,
-  applied: AppliedManifestResponse,
-  title: string,
-): ConfirmRequest {
+function overwriteRequest(diff: ManifestDiff, title: string): ConfirmRequest {
   const t = getTranslations().publish.overwrite;
-  const diff = diffAgainstApplied(scan.entries, applied.entries);
   return {
     title,
     paragraphs: [t.warning],
@@ -534,6 +528,7 @@ function preflightRequest(
   const t = getTranslations().publish.preflight;
   const partial = getTranslations().publish.partial;
   const { preflight } = begin;
+  const sourceSwitch = preflight.confirmationReasons.includes("source_switch");
   const sections: ConfirmSection[] = [];
   if (scan !== null) {
     sections.push({
@@ -571,10 +566,9 @@ function preflightRequest(
         : []),
     ],
     sections,
-    confirmLabel: t.confirmLabel,
-    // 赤（破壊的操作）は記事が消えるときだけ。削除0件の初回接続は壊すものが無い。
-    // 別ソースからの切替は既存記事を作り直すが削除件数に出ないので、理由で拾う
-    danger: preflight.deletedCount > 0 || preflight.confirmationReasons.includes("source_switch"),
+    confirmLabel: sourceSwitch ? t.replaceLabel : t.confirmLabel,
+    // 別ソースからの切替は削除件数にかかわらず、ブログの全記事を置き換える
+    danger: sourceSwitch,
   };
 }
 
@@ -611,14 +605,10 @@ async function reportOutcome(
           },
         });
       }
-      const partial = outcome.result.mode === "partial";
       deps.ui.report({
         outcome: "applied",
-        headline: partial
-          ? (previous?.partialApplied ?? t.partial.reportApplied)
-          : (previous?.applied ?? t.report.applied),
+        ...appliedSummary(outcome.result, previous !== null),
         ...(previous && { nextStep: previous.retry }),
-        paragraphs: describeCounts(outcome.result),
         articles,
         samples: outcome.result.samples,
       });
@@ -649,12 +639,46 @@ async function reportOutcome(
   }
 }
 
+function appliedSummary(
+  result: PushStatusResponse,
+  resumed: boolean,
+): Pick<PublishReport, "headline" | "paragraphs" | "hasArticleErrors"> {
+  const t = getTranslations().publish;
+  const succeeded = result.counts?.succeeded ?? 0;
+  const partial = result.mode === "partial";
+  if (
+    (result.counts?.failed ?? 0) > 0 ||
+    result.samples?.some((sample) => sample.kind === "error")
+  ) {
+    const mixed = !partial && succeeded > 0;
+    const report = resumed ? t.report.previous : t.report;
+    return {
+      headline: mixed ? report.someFailed : report.failed,
+      paragraphs: describeCounts(result),
+      hasArticleErrors: true,
+    };
+  }
+  if (resumed) {
+    return {
+      headline: partial ? t.report.previous.partialApplied : t.report.previous.applied,
+      paragraphs: describeCounts(result),
+    };
+  }
+  if (partial) return { headline: t.partial.reportApplied, paragraphs: [] };
+  return {
+    headline: succeeded > 0 ? t.report.appliedCount(succeeded) : t.report.applied,
+    paragraphs: [],
+  };
+}
+
 function describeCounts(result: PushStatusResponse): string[] {
   if (result.mode === "partial") return [];
   const counts = result.counts;
   if (counts === undefined) return [];
   const t = getTranslations().publish.report.counts;
   const entries = Object.entries(t).flatMap(([key, label]) => {
+    // 反映全体が失敗した場合、処理に成功した記事もブログには反映されていない
+    if (key === "succeeded" && result.state !== "succeeded") return [];
     const count = counts[key];
     return count === undefined || count <= 0 ? [] : [label(count)];
   });

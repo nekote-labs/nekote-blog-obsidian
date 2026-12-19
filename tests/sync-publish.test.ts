@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
 import type { NekoteApiClient } from "../src/api/client";
+import { sha256HexOfText } from "../src/crypto/hash";
 import { en } from "../src/i18n/locales/en";
 import type {
   AppliedManifestResponse,
@@ -402,14 +403,30 @@ describe("publish: vault IDの突き合わせ", () => {
     expect(harness.vaultCalls).toEqual([]);
   });
 
-  it("サーバーと違うvault IDを持っているときは、置き換えの確認を出す", async () => {
-    const harness = createHarness({ vaultId: "vault-local-0001" });
+  it("別vaultへの置き換えは、旧vaultのrevisionを引き継がずに初回反映として確認する", async () => {
+    const harness = createHarness({
+      vaultId: "vault-local-0001",
+      lastPush: { ...LAST_PUSH_AT_12, revision: 2 },
+      begin: [
+        pushBeginResponse({
+          baseRevision: 0,
+          appliedRevision: 0,
+          confirmationRequired: true,
+          preflight: {
+            initialConnect: true,
+            confirmationReasons: ["source_switch"],
+            addedCount: 2,
+            unchangedCount: 0,
+          },
+        }),
+      ],
+    });
 
     await publish(harness.deps, { kind: "all" });
 
     expect(titles(harness)).toEqual([
       "This is not the connected vault",
-      "Review what will be published",
+      "Confirm your first publish",
     ]);
     expect(harness.confirms[0]?.danger).toBe(true);
     // 仕様: purge後の初回同期が失敗すると記事が一時的に空になることを承認画面で明示する
@@ -419,7 +436,9 @@ describe("publish: vault IDの突き合わせ", () => {
     ]);
     // 承諾してもローカルのvault IDのまま送る（サーバー側が初回接続として作り直す）
     expect(harness.settings.vaultId).toBe("vault-local-0001");
-    expect(harness.begins[0]?.vaultId).toBe("vault-local-0001");
+    expect(harness.begins[0]).toMatchObject({ vaultId: "vault-local-0001", baseRevision: 0 });
+    expect(harness.calls).not.toContain("getAppliedManifest");
+    expect(harness.confirms[1]?.danger).toBe(true);
   });
 
   it("置き換えの確認を断ると何も送らない", async () => {
@@ -465,15 +484,25 @@ describe("publish: コンテンツルートとrevisionの確認", () => {
     ]);
   });
 
-  it("revisionが一致していれば確認せずに送る", async () => {
+  it("revisionが一致していれば他端末の上書き確認を省き、通常の確認で差分を出す", async () => {
+    const text = "前回と同じ本文です。\n";
     const harness = createHarness({
-      lastPush: { revision: 12, manifestHash: "local-hash", syncedAt: "2026-08-31T00:00:00.000Z" },
+      lastPush: LAST_PUSH_AT_12,
+      files: [{ path: "blog/posts/same.md", text }],
+      applied: appliedManifest({
+        appliedRevision: 12,
+        entries: [
+          { path: "posts/same.md", sha256: await sha256HexOfText(text), state: "published" },
+        ],
+      }),
     });
 
     await publish(harness.deps, { kind: "all" });
 
     expect(titles(harness)).toEqual(["Publish to Nekote Blog"]);
-    expect(harness.calls).not.toContain("getAppliedManifest");
+    expect(harness.confirms[0]?.paragraphs).toContain(
+      "0 added / 0 updated / 0 deleted / 1 unchanged",
+    );
   });
 });
 
@@ -486,7 +515,7 @@ describe("publish: 反映前の確認", () => {
     await publish(harness.deps, { kind: "all" });
 
     expect(titles(harness)).toEqual(["Publish to Nekote Blog"]);
-    expect(harness.calls).toEqual(["getConnection"]);
+    expect(harness.calls).toEqual(["getConnection", "getAppliedManifest"]);
     expect(harness.reports).toEqual([]);
   });
 
@@ -523,8 +552,8 @@ describe("publish: 反映前の確認", () => {
     },
   );
 
-  it("接続済みなら送信前の確認を出し、前回からの削除の注記を添える", async () => {
-    const harness = createHarness();
+  it("送信前の確認で記事だけを数え、削除対象のpathも示す", async () => {
+    const harness = createHarness({ files: notesWithAsset() });
 
     await publish(harness.deps, { kind: "all" });
 
@@ -533,8 +562,9 @@ describe("publish: 反映前の確認", () => {
     expect(paragraphs).toEqual([
       "Publishing to: ねこのブログ (neko.nekote.blog)",
       "1 public / 1 draft",
-      "Posts no longer included are deleted from the blog.",
+      "1 added / 1 updated / 1 deleted / 0 unchanged",
     ]);
+    expect(harness.confirms[0]?.sections?.[0]?.items).toEqual(["posts/gone.md"]);
   });
 
   // 初回接続と別ソースからの切替はサーバーのpreflightが必ず確認を返すので、
@@ -602,7 +632,7 @@ describe("publish: 反映前の確認", () => {
     expect(harness.reports).toEqual([]);
   });
 
-  it("サーバーの確認は、削除があれば破壊的操作にする", async () => {
+  it("削除の追加確認では注意を残し、通常の反映ボタンを使う", async () => {
     const harness = createHarness({
       begin: [
         pushBeginResponse({
@@ -614,7 +644,8 @@ describe("publish: 反映前の確認", () => {
 
     await publish(harness.deps, { kind: "all" });
 
-    expect(harness.confirms[1]?.danger).toBe(true);
+    expect(harness.confirms[1]?.paragraphs).toContain(en.publish.reasons.largeDelete);
+    expect(harness.confirms[1]?.danger).toBe(false);
   });
 });
 
@@ -660,13 +691,30 @@ describe("publish: 反映の結果", () => {
     expect(harness.storage.writes.map((write) => write.secret)).toEqual([PUSH_ID, ""]);
     expect(harness.reports[0]).toMatchObject({
       outcome: "applied",
-      headline: "Published",
-      paragraphs: ["2 succeeded"],
+      headline: "Synced 2 posts",
+      paragraphs: [],
     });
   });
 
-  it("失敗するとlastPushを更新しない", async () => {
-    const harness = createHarness({ status: [statusResponse("failed")] });
+  it("反映が完了しても失敗した記事があれば、代表エラーがなくても失敗件数を伝える", async () => {
+    const harness = createHarness({
+      status: [statusResponse("succeeded", { counts: { target: 2, succeeded: 1, failed: 1 } })],
+    });
+
+    await publish(harness.deps, { kind: "all" });
+
+    expect(harness.reports[0]).toMatchObject({
+      hasArticleErrors: true,
+      headline: en.publish.report.someFailed,
+      paragraphs: ["1 succeeded / 1 failed"],
+    });
+    expect(harness.settings.lastPush?.revision).toBe(13);
+  });
+
+  it("全体が失敗したら、処理済みの記事を成功と表示せずlastPushも更新しない", async () => {
+    const harness = createHarness({
+      status: [statusResponse("failed", { counts: { target: 2, succeeded: 1, failed: 1 } })],
+    });
 
     await publish(harness.deps, { kind: "all" });
 
@@ -675,6 +723,7 @@ describe("publish: 反映の結果", () => {
     expect(harness.reports[0]).toMatchObject({
       outcome: "failed",
       headline: "Could not publish",
+      paragraphs: [en.publish.report.unchanged, "1 failed"],
     });
   });
 });
@@ -708,6 +757,7 @@ describe("publish: 中断したPushの再開", () => {
     expect(harness.calls).toEqual([
       "getPushStatus:push-previous",
       "getConnection",
+      "getAppliedManifest",
       "beginPush",
       "confirmPush",
       "finalizePush",

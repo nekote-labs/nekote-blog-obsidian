@@ -98,9 +98,8 @@ export interface ManifestDiff {
 /**
  * 適用済みmanifest（`GET /manifest`）との差分。
  *
- * **409（`revision_conflict`）で利用者に上書きの可否を判断してもらうためだけ**に使う。
- * 実際の適用差分はサーバーがbeginで出す（コンテンツルートが違えばpathの基準も違うので、
- * ここでの比較はあくまで目安）
+ * 全体反映の送信前と、他端末の変更を上書きする前の確認に使う。
+ * 部分反映ではmanifestに載らない記事が削除扱いになるので使わない
  */
 export function diffAgainstApplied(
   entries: readonly SyncManifestEntry[],

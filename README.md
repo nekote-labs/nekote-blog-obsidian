@@ -31,10 +31,11 @@ Inside the content root, `posts/` holds blog posts and `pages/` holds standalone
 your own organization and do not affect public URLs. Use the `draft` property in frontmatter to
 switch between published and draft.
 
-Before uploading, the plugin shows the destination blog and the notes to publish. Large file reads
-and uploads also show file counts and sizes. It asks for an extra confirmation on the first publish,
-when the content root changes, when many files would be deleted, and when another device has
-published since your last run.
+Before uploading, the plugin shows the destination blog and the notes to publish. A full publish
+also shows how many posts will be added, updated, deleted or left unchanged. You can expand the
+list of posts to be deleted. Large file reads and uploads also show file counts and sizes.
+The plugin asks for extra confirmation for large changes, when the content root changes, or when
+another device has published since your last run.
 
 The text the plugin shows follows your Obsidian display language. English and Japanese are
 available; any other language falls back to English.

@@ -157,7 +157,7 @@ export const en = {
       title: "Publish to Nekote Blog",
       summary: (publishedCount: number, draftCount: number) =>
         `${publishedCount} public / ${draftCount} ${plural(draftCount, "draft", "drafts")}`,
-      note: "Posts no longer included are deleted from the blog.",
+      deletedArticles: "Posts to delete from the blog",
       confirmLabel: "Publish",
     },
     /** 「このノートだけ反映」（部分反映）の文言 */
@@ -230,12 +230,16 @@ export const en = {
         `${added} added / ${updated} updated / ${deleted} deleted / ${unchanged} unchanged`,
       filesToSend: (count: number, size: string) => `Files to send: ${count} (${size})`,
       confirmLabel: "Publish",
+      replaceLabel: "Replace all posts",
     },
     report: {
       applied: "Published",
+      appliedCount: (count: number) => `Synced ${count} ${plural(count, "post", "posts")}`,
+      someFailed: "Some posts could not be published",
       previous: {
         applied: "The previous full publish is complete",
         partialApplied: "The previous single-note publish is complete",
+        someFailed: "Some posts failed to publish last time",
         failed: "The previous publish failed",
         applying: "The previous publish is still in progress",
         retry:
@@ -366,13 +370,12 @@ export const en = {
   },
 
   reportModal: {
-    check: "Please check",
-    needAttention: (count: number) =>
-      `${count} ${plural(count, "post needs", "posts need")} attention`,
-    messages: "Needs attention",
-    error: "Error",
-    warning: "Warning",
-    article: (title: string, path: string) => `${title} (${path})`,
+    errors: "Publishing errors",
+    noteErrors: "Errors in your notes",
+    warnings: "Notices",
+    conversions: (count: number) =>
+      `Conversion notes for ${count} ${plural(count, "post", "posts")}`,
+    article: (title: string, count: number) => `${title} (${count})`,
   },
 
   imageModal: {

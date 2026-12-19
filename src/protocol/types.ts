@@ -268,7 +268,7 @@ export interface PushStatusResponse {
   expiresAt: string;
 }
 
-/** `GET /manifest`。409時に現在の適用済み集合と比較するために読む */
+/** `GET /manifest`。全体反映の差分確認に使う適用済みの記事一覧 */
 export interface AppliedManifestResponse {
   protocolVersion: number;
   appliedRevision: number;
