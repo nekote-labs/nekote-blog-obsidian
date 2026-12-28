@@ -51,7 +51,9 @@ export class NekoteBlogSettingTab extends PluginSettingTab {
     // グループの並びは常に固定し、出し分けは`visible`で行う（再描画でDOMを使い回せる）。
     // 状態で先頭の行が入れ替わるセクションは、項目単位の`visible`ではなくグループごと分ける。
     // 隠れた項目もDOMに残るため、Obsidianの`.setting-item:first-child`（区切り線を消す指定）が
-    // 隠れた行に当たってしまい、見えている先頭行の上に線が出る
+    // 隠れた行に当たってしまい、見えている先頭行の上に線が出る。
+    // Obsidianはグループを見出しで見分けるので、見出しが同じグループには`id`を付ける
+    // （`id`はObsidian 1.14.0から。1.13系では無視され、重複のエラーがコンソールに出るだけ）
     return [
       this.authorizationStartingGroup(),
       this.authorizationWaitingGroup(),
@@ -135,6 +137,7 @@ export class NekoteBlogSettingTab extends PluginSettingTab {
     const t = getTranslations();
     return {
       type: "group",
+      id: "authorization-starting",
       heading: t.settings.authorization.heading,
       visible: () => this.authorizationController !== null && this.prompt === null,
       items: [descriptionItem(t.settings.authorization.starting), this.cancelAuthorizationItem()],
@@ -146,6 +149,7 @@ export class NekoteBlogSettingTab extends PluginSettingTab {
     const t = getTranslations();
     return {
       type: "group",
+      id: "authorization-waiting",
       heading: t.settings.authorization.heading,
       visible: () => this.prompt !== null,
       items: [
@@ -201,6 +205,7 @@ export class NekoteBlogSettingTab extends PluginSettingTab {
     const t = getTranslations();
     return {
       type: "group",
+      id: "disconnected",
       heading: t.settings.connection.heading,
       visible: () => !this.isAuthorizing() && !this.plugin.connection.isConnected(),
       items: [
@@ -234,6 +239,7 @@ export class NekoteBlogSettingTab extends PluginSettingTab {
     const hint = this.plugin.settings.connection;
     return {
       type: "group",
+      id: "connected",
       heading: t.settings.connection.heading,
       visible: () => !this.isAuthorizing() && this.plugin.connection.isConnected(),
       items: [
