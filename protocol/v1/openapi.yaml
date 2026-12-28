@@ -662,7 +662,7 @@ components:
             省略時は`full`。未知の値は`invalid_manifest`（400）。
             `partial`は「載せたentryだけを適用済みmanifestへマージし、削除は
             行わない」モード。載せるMarkdown entryは、その記事が参照する
-            アセット（本文とfrontmatterの`thumbnail`・`cover`）をすべてasset
+            アセット（本文とfrontmatterの`thumbnail`）をすべてasset
             entryとして同じmanifestへ含める（**閉包契約**。プラグイン責務で、
             欠けていれば変換phaseで記事エラー・警告になる）。
             移動・改名・削除は`partial`では表現できない（改名は新規追加として

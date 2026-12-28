@@ -1,6 +1,6 @@
 {
   "protocolVersion": 1,
-  "contentHash": "903dc72c324afb65b4925625e5e6dbf26afc385ca026e79f93e7336e80ddb46d",
+  "contentHash": "e643e49bbd3f2a3c5286a17280e1fa785d1810788e540fbe49b09faba4493e76",
   "files": [
     "openapi.yaml",
     "fixtures/applied-manifest-response.json",

@@ -12,11 +12,6 @@ runtimeで正本リポジトリやnpm packageへ依存しないために、こ�
 | `fixtures/*.json` | 正常・異常のリクエスト/レスポンス例 |
 | `protocol.json` | protocol majorと、`openapi.yaml` + `fixtures/*.json` の内容hash・対象ファイル一覧 |
 
-現在の値:
-
-- protocol major: `1`
-- `contentHash`: `903dc72c324afb65b4925625e5e6dbf26afc385ca026e79f93e7336e80ddb46d`
-
 ## 編集しないこと
 
 **このディレクトリのファイルを手で編集しないでください。** 1文字でも変えると `protocol.json` の `contentHash` とずれます。
