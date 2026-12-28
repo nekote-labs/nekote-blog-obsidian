@@ -33,9 +33,14 @@ switch between published and draft.
 
 Before uploading, the plugin shows the destination blog and the notes to publish. A full publish
 also shows how many posts will be added, updated, deleted or left unchanged. You can expand the
-list of posts to be deleted. Large file reads and uploads also show file counts and sizes.
-The plugin asks for extra confirmation for large changes, when the content root changes, or when
-another device has published since your last run.
+list of posts to be deleted.
+
+If the plugin detects changes from another device, the same screen warns you before you overwrite
+them. To keep those changes, cancel and sync your vault first. If another publish finishes while
+yours is in progress, the plugin asks again before retrying.
+
+Large file reads and uploads have a separate confirmation showing file counts and sizes. The
+plugin also asks for extra confirmation for large changes or when the content root changes.
 
 The text the plugin shows follows your Obsidian display language. English and Japanese are
 available; any other language falls back to English.

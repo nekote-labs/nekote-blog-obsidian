@@ -179,10 +179,6 @@ export const en = {
         note: "Moves, renames and deletions require a full publish.",
         confirmLabel: "Publish",
       },
-      anotherDevice: {
-        detail: "This note will be overwritten with the version on this device.",
-        confirmLabel: "Publish this note",
-      },
       preflightCounts: (added: number, updated: number, unchanged: number) =>
         `${added} added / ${updated} updated / ${unchanged} unchanged`,
       reportApplied: "This note was published",
@@ -205,14 +201,15 @@ export const en = {
       confirmLabel: "Change and continue",
     },
     overwrite: {
-      publishedFromAnotherDevice: "Published from another device",
+      publishedFromAnotherDevice: "Changes were published from another device.",
       anotherPublishApplied: "Another publish has completed",
+      noteWarning: "This will overwrite the blog post with the note on this device.",
       warning:
         "Your blog will be overwritten with this vault. To keep changes from another device, sync your vault first.",
       added: (count: number) => `Added ${count} ${plural(count, "file", "files")}`,
       updated: (count: number) => `Updated ${count} ${plural(count, "file", "files")}`,
       deleted: (count: number) => `Deleted ${count} ${plural(count, "file", "files")}`,
-      confirmLabel: "Overwrite with this vault",
+      confirmLabel: "Overwrite and publish",
     },
     /** サーバーが返す`confirmationReasons`の説明文 */
     reasons: {
