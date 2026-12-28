@@ -468,21 +468,29 @@ describe("publish: コンテンツルートとrevisionの確認", () => {
     expect(harness.reports).toEqual([]);
   });
 
-  it("ローカルの記録とサーバーのrevisionが違うときは、差分を見せて確認する", async () => {
+  it("revisionが違うときは反映先・件数と上書きする差分を一度に確認する", async () => {
     const harness = createHarness({
-      lastPush: { revision: 11, manifestHash: "local-hash", syncedAt: "2026-08-31T00:00:00.000Z" },
-      answer: () => false,
+      lastPush: { ...LAST_PUSH_AT_12, revision: 11 },
     });
 
     await publish(harness.deps, { kind: "all" });
 
-    expect(harness.calls).toEqual(["getConnection", "getAppliedManifest"]);
-    expect(titles(harness)).toEqual(["Published from another device"]);
+    expect(titles(harness)).toEqual([en.publish.confirmPublish.title]);
+    expect(harness.confirms[0]?.paragraphs).toEqual(
+      expect.arrayContaining([
+        en.publish.blog("ねこのブログ", "neko"),
+        en.publish.confirmPublish.summary(1, 1),
+        en.publish.overwrite.publishedFromAnotherDevice,
+        en.publish.overwrite.warning,
+      ]),
+    );
+    expect(harness.confirms[0]?.confirmLabel).toBe(en.publish.overwrite.confirmLabel);
     expect(harness.confirms[0]?.sections).toEqual([
       { title: "Added 1 file", items: ["posts/draft.md"] },
       { title: "Updated 1 file", items: ["posts/hello.md"] },
       { title: "Deleted 1 file", items: ["posts/gone.md"] },
     ]);
+    expect(harness.reports[0]?.outcome).toBe("applied");
   });
 
   it("revisionが一致していれば他端末の上書き確認を省き、通常の確認で差分を出す", async () => {
@@ -657,22 +665,32 @@ describe("publish: revision_conflict", () => {
     await publish(harness.deps, { kind: "all" });
 
     expect(titles(harness)).toEqual(["Publish to Nekote Blog", "Another publish has completed"]);
+    expect(harness.confirms[1]?.sections).toContainEqual({
+      title: en.publish.overwrite.updated(1),
+      items: ["posts/hello.md"],
+    });
     expect(harness.begins.map((manifest) => manifest.baseRevision)).toEqual([12, 20]);
     expect(harness.reports[0]?.outcome).toBe("applied");
   });
 
-  it("断ると何も適用せず、取り消しとして知らせる", async () => {
+  it("事前に上書きを承諾しても、操作中の競合で断れば再送しない", async () => {
+    const lastPush = { ...LAST_PUSH_AT_12, revision: 11 };
     const harness = createHarness({
+      lastPush,
       begin: [apiError("revision_conflict")],
-      // 反映前の確認は通し、conflictの確認だけ断る
-      answer: (request) => request.title === "Publish to Nekote Blog",
+      answer: (request) => request.title !== en.publish.overwrite.anotherPublishApplied,
     });
 
     await publish(harness.deps, { kind: "all" });
 
+    expect(titles(harness)).toEqual([
+      en.publish.confirmPublish.title,
+      en.publish.overwrite.anotherPublishApplied,
+    ]);
+    expect(harness.begins).toHaveLength(1);
     expect(harness.notices).toEqual(["Publish cancelled."]);
     expect(harness.calls).not.toContain("finalizePush");
-    expect(harness.settings.lastPush).toBeNull();
+    expect(harness.settings.lastPush).toEqual(lastPush);
   });
 });
 
@@ -751,7 +769,7 @@ describe("publish: 中断したPushの再開", () => {
 
     await publish(harness.deps, { kind: "all" });
 
-    expect(titles(harness)).toEqual([en.publish.overwrite.publishedFromAnotherDevice]);
+    expect(harness.confirms[0]?.confirmLabel).toBe(en.publish.overwrite.confirmLabel);
     expect(harness.begins).toEqual([]);
   });
 
@@ -1061,17 +1079,23 @@ describe("publish: このノートだけ反映と他端末の反映", () => {
   /** 他の端末がrev 13まで進めている（ローカルの記録は12） */
   const AHEAD_SOURCE: ConnectionSource = { ...OBSIDIAN_SOURCE, appliedRevision: 13 };
 
-  it("削除の一覧を出さない確認をしてから送り、成功してもlastPushは据え置く", async () => {
+  it("下書きの非公開と上書きを一度に確認し、成功してもlastPushは据え置く", async () => {
     const harness = createPartialHarness({ source: AHEAD_SOURCE });
 
-    await publishNote(harness);
+    await publishNote(harness, "blog/posts/draft.md");
 
-    expect(titles(harness)).toEqual(["Published from another device", "Publish this note"]);
-    expect(harness.confirms[0]?.paragraphs).toEqual([
-      "This note will be overwritten with the version on this device.",
-    ]);
+    expect(titles(harness)).toEqual([en.publish.partial.confirm.title]);
+    expect(harness.confirms[0]?.paragraphs).toEqual(
+      expect.arrayContaining([
+        en.publish.blog("ねこのブログ", "neko"),
+        en.publish.partial.confirm.summary("下書き", "posts/draft.md"),
+        en.publish.partial.confirm.draftNote,
+        en.publish.overwrite.publishedFromAnotherDevice,
+        en.publish.overwrite.noteWarning,
+      ]),
+    );
     expect(harness.confirms[0]?.sections).toBeUndefined();
-    expect(harness.confirms[0]?.confirmLabel).toBe("Publish this note");
+    expect(harness.confirms[0]?.confirmLabel).toBe(en.publish.overwrite.confirmLabel);
     // 差分一覧を作らないので適用済みmanifestは読まない
     expect(harness.calls).not.toContain("getAppliedManifest");
     expect(harness.begins[0]?.baseRevision).toBe(13);
@@ -1085,8 +1109,31 @@ describe("publish: このノートだけ反映と他端末の反映", () => {
 
     await publishNote(harness);
 
-    expect(titles(harness)).toEqual(["Published from another device"]);
+    expect(harness.confirms[0]?.confirmLabel).toBe(en.publish.overwrite.confirmLabel);
     expect(harness.calls).toEqual(["getConnection"]);
+  });
+
+  it("上書きに同意しても、大容量送信は実際の送信量を示して別に確認する", async () => {
+    const harness = createPartialHarness({
+      source: AHEAD_SOURCE,
+      begin: [
+        partialBeginResponse({
+          confirmationRequired: true,
+          preflight: {
+            confirmationReasons: ["large_upload"],
+            missingBlobCount: 2,
+            missingBlobBytes: 50 * 1024 * 1024,
+          },
+        }),
+      ],
+      answer: (request) => request.title !== en.publish.preflight.title,
+    });
+
+    await publishNote(harness);
+
+    expect(titles(harness)).toEqual([en.publish.partial.confirm.title, en.publish.preflight.title]);
+    expect(harness.confirms[1]?.paragraphs).toContain(en.publish.preflight.filesToSend(2, "50 MB"));
+    expect(harness.calls).toEqual(["getConnection", "beginPush"]);
   });
 
   it("送信中に他の反映が適用されたら、削除の一覧なしで再送を確認しlastPushを据え置く", async () => {
@@ -1097,6 +1144,7 @@ describe("publish: このノートだけ反映と他端末の反映", () => {
     await publishNote(harness);
 
     expect(titles(harness)).toEqual(["Publish this note", "Another publish has completed"]);
+    expect(harness.confirms[1]?.paragraphs).toContain(en.publish.overwrite.noteWarning);
     expect(harness.confirms[1]?.sections).toBeUndefined();
     expect(harness.begins.map((manifest) => manifest.baseRevision)).toEqual([12, 20]);
     expect(harness.reports[0]?.outcome).toBe("applied");

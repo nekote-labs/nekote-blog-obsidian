@@ -165,10 +165,6 @@ export const ja = {
         note: "ノートの移動・改名・削除後は、全体を反映しないと以前の記事がブログに残ることがあります。",
         confirmLabel: "反映する",
       },
-      anotherDevice: {
-        detail: "ブログ上の記事を、この端末のノートの内容で上書きします。",
-        confirmLabel: "このノートだけ反映する",
-      },
       preflightCounts: (added: number, updated: number, unchanged: number) =>
         `追加${added}件 / 更新${updated}件 / 変更なし${unchanged}件`,
       reportApplied: "このノートを反映しました",
@@ -193,12 +189,13 @@ export const ja = {
     overwrite: {
       publishedFromAnotherDevice: "他の端末から反映された変更があります",
       anotherPublishApplied: "別の反映が完了しました",
+      noteWarning: "ブログ上の記事を、この端末のノートの内容で上書きします。",
       warning:
         "ブログをこのvaultの内容で上書きします。他の端末の変更を残すには、先にvaultを同期してください。",
       added: (count: number) => `追加${count}件`,
       updated: (count: number) => `更新${count}件`,
       deleted: (count: number) => `削除${count}件`,
-      confirmLabel: "このvaultの内容で上書きする",
+      confirmLabel: "上書きして反映する",
     },
     reasons: {
       sourceSwitch:

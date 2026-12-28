@@ -151,11 +151,9 @@ async function publishAll(
     const applied = await deps.client.getAppliedManifest();
     const diff = diffAgainstApplied(scan.entries, applied.entries);
     const lastPush = deps.settings().lastPush;
-    if (lastPush !== null && source.appliedRevision !== lastPush.revision) {
-      const title = getTranslations().publish.overwrite.publishedFromAnotherDevice;
-      if (!(await deps.ui.confirm(overwriteRequest(diff, title)))) return;
-    }
-    if (!(await deps.ui.confirm(publishConfirmRequest(scan, blog, diff)))) return;
+    const hasRemoteChanges = lastPush !== null && source.appliedRevision !== lastPush.revision;
+    const request = publishConfirmRequest(scan, blog, diff, hasRemoteChanges);
+    if (!(await deps.ui.confirm(request))) return;
   }
 
   const outcome = await push(deps, scan, {
@@ -166,12 +164,7 @@ async function publishAll(
     // 送信前の確認を省いたぶん、サーバーが求めなくてもpreflightの確認を1回出す
     requireConfirmation: initialConnect,
     confirmConflict: (applied) =>
-      deps.ui.confirm(
-        overwriteRequest(
-          diffAgainstApplied(scan.entries, applied.entries),
-          getTranslations().publish.overwrite.anotherPublishApplied,
-        ),
-      ),
+      deps.ui.confirm(conflictRequest(diffAgainstApplied(scan.entries, applied.entries))),
   });
   await reportOutcome(deps, scan, outcome, { recordLastPush: true });
 }
@@ -218,13 +211,9 @@ async function publishNote(
 
   // 他端末の反映を検出したら、承諾しても`lastPush`は据え置く（次の全体反映で
   // 差分確認が出る状態を保つ）
-  let revisionMatched = source.appliedRevision === lastPush.revision;
-  if (!revisionMatched) {
-    const ok = await deps.ui.confirm(anotherDeviceRequest(t.overwrite.publishedFromAnotherDevice));
-    if (!ok) return;
-  }
-
-  if (!(await deps.ui.confirm(publishNoteConfirmRequest(article, connection.blog)))) return;
+  let hasRemoteChanges = source.appliedRevision !== lastPush.revision;
+  const request = publishNoteConfirmRequest(article, connection.blog, hasRemoteChanges);
+  if (!(await deps.ui.confirm(request))) return;
 
   const outcome = await push(deps, scan, {
     vaultId: source.vaultId,
@@ -232,12 +221,12 @@ async function publishNote(
     blog: connection.blog,
     mode: "partial",
     confirmConflict: () => {
-      revisionMatched = false;
-      return deps.ui.confirm(anotherDeviceRequest(t.overwrite.anotherPublishApplied));
+      hasRemoteChanges = true;
+      return deps.ui.confirm(conflictRequest(null));
     },
   });
   await reportOutcome(deps, scan, outcome, {
-    recordLastPush: revisionMatched,
+    recordLastPush: !hasRemoteChanges,
   });
 }
 
@@ -314,8 +303,9 @@ function publishConfirmRequest(
   scan: ScanResult,
   blog: ConnectionBlog,
   diff: ManifestDiff,
+  hasRemoteChanges: boolean,
 ): ConfirmRequest {
-  const { confirmPublish: t, preflight } = getTranslations().publish;
+  const { confirmPublish: t, preflight, overwrite } = getTranslations().publish;
   const { summary } = scan;
   const added = diff.added.length;
   const updated = diff.updated.length;
@@ -325,39 +315,56 @@ function publishConfirmRequest(
       describeBlog(blog),
       t.summary(summary.publishedCount, summary.draftCount),
       preflight.counts(added, updated, diff.deleted.length, scan.articles.length - added - updated),
+      ...(hasRemoteChanges ? [overwrite.publishedFromAnotherDevice, overwrite.warning] : []),
     ],
-    sections: [{ title: t.deletedArticles, items: diff.deleted }],
-    confirmLabel: t.confirmLabel,
+    sections: hasRemoteChanges
+      ? overwriteSections(diff)
+      : [{ title: t.deletedArticles, items: diff.deleted }],
+    confirmLabel: hasRemoteChanges ? overwrite.confirmLabel : t.confirmLabel,
+    danger: hasRemoteChanges,
   };
 }
 
 /** 「このノートだけ反映」の送信前確認。反映先・対象ノート・操作の制約を示す */
-function publishNoteConfirmRequest(article: ScannedArticle, blog: ConnectionBlog): ConfirmRequest {
-  const t = getTranslations().publish.partial.confirm;
+function publishNoteConfirmRequest(
+  article: ScannedArticle,
+  blog: ConnectionBlog,
+  hasRemoteChanges: boolean,
+): ConfirmRequest {
+  const { partial, overwrite } = getTranslations().publish;
+  const t = partial.confirm;
   return {
     title: t.title,
     paragraphs: [
       describeBlog(blog),
       t.summary(article.title, article.path),
       ...(article.draft ? [t.draftNote] : []),
+      ...(hasRemoteChanges ? [overwrite.publishedFromAnotherDevice, overwrite.noteWarning] : []),
       t.note,
     ],
-    confirmLabel: t.confirmLabel,
+    confirmLabel: hasRemoteChanges ? overwrite.confirmLabel : t.confirmLabel,
+    danger: hasRemoteChanges,
   };
 }
 
-/**
- * 部分反映で他端末の反映に気づいたときの確認。
- *
- * **差分一覧を出さない**。`diffAgainstApplied()`は「載っていない記事＝削除」で数えるので、
- * 部分manifestに使うと他の全記事が削除扱いで並び、誤解を生む
- */
-function anotherDeviceRequest(title: string): ConfirmRequest {
-  const t = getTranslations().publish;
+function overwriteSections(diff: ManifestDiff): ConfirmSection[] {
+  const t = getTranslations().publish.overwrite;
+  return [
+    { title: t.added(diff.added.length), items: diff.added },
+    { title: t.updated(diff.updated.length), items: diff.updated },
+    { title: t.deleted(diff.deleted.length), items: diff.deleted },
+  ];
+}
+
+/** 操作中の競合は改めて確認する。部分反映は対象外の記事が削除扱いになるため差分を渡さない */
+function conflictRequest(diff: ManifestDiff | null): ConfirmRequest {
+  const t = getTranslations().publish.overwrite;
   return {
-    title,
-    paragraphs: [t.partial.anotherDevice.detail],
-    confirmLabel: t.partial.anotherDevice.confirmLabel,
+    title: t.anotherPublishApplied,
+    paragraphs: [diff === null ? t.noteWarning : t.warning],
+    sections: diff === null ? undefined : overwriteSections(diff),
+    confirmLabel: t.confirmLabel,
+    danger: true,
   };
 }
 
@@ -416,21 +423,6 @@ async function confirmContentRootChange(
     confirmLabel: t.confirmLabel,
     danger: true,
   });
-}
-
-function overwriteRequest(diff: ManifestDiff, title: string): ConfirmRequest {
-  const t = getTranslations().publish.overwrite;
-  return {
-    title,
-    paragraphs: [t.warning],
-    sections: [
-      { title: t.added(diff.added.length), items: diff.added },
-      { title: t.updated(diff.updated.length), items: diff.updated },
-      { title: t.deleted(diff.deleted.length), items: diff.deleted },
-    ],
-    confirmLabel: t.confirmLabel,
-    danger: true,
-  };
 }
 
 async function push(
