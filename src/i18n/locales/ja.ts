@@ -191,7 +191,7 @@ export const ja = {
       confirmLabel: "変更して続ける",
     },
     overwrite: {
-      publishedFromAnotherDevice: "他の端末から反映されています",
+      publishedFromAnotherDevice: "他の端末から反映された変更があります",
       anotherPublishApplied: "別の反映が完了しました",
       warning:
         "ブログをこのvaultの内容で上書きします。他の端末の変更を残すには、先にvaultを同期してください。",
@@ -206,7 +206,7 @@ export const ja = {
       contentRootChanged: "コンテンツルートが変わります。",
       largeDelete: "ブログから削除される記事の件数を確認してください。",
       largeChange: "多数の記事が追加・更新されます。",
-      largeUpload: "送信するファイルの合計サイズが大きくなっています。",
+      largeUpload: "ファイルの合計サイズが大きいため、送信に時間がかかることがあります。",
     },
     preflight: {
       initialTitle: "初めての反映",
@@ -246,7 +246,7 @@ export const ja = {
       stopped: "反映を中止しました",
       uploadStopped: "ファイルの送信が途中で止まりました",
       uploadProgress: (uploaded: number, total: number) =>
-        `${total}件中${uploaded}件は送信済みです。もう一度反映すると、残りのファイルから送ります。`,
+        `${total}件中${uploaded}件は送信済みです。もう一度反映すると、不足しているファイルだけを送ります。`,
       unchanged: "公開中の記事は変わっていません。",
     },
     modeMismatch: `反映する範囲を確認できなかったため、ノート本文や参照ファイルの送信を中止しました。プラグインを更新するか、「${publishAll}」を実行してください。`,
@@ -258,7 +258,7 @@ export const ja = {
   push: {
     begin: "反映の内容を確認しています…",
     upload: "ファイルを送信しています…",
-    finalize: "送信内容を確認しています…",
+    finalize: "必要なファイルがそろっているか確認しています…",
     apply: "ブログへ反映しています…",
     retrying: "しばらく待ってから再試行します…",
   },
