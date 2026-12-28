@@ -96,7 +96,6 @@ const DEFAULTS = {
   draft: false,
   slug: undefined,
   thumbnail: undefined,
-  cover: undefined,
 };
 
 describe("readFrontmatter(): frontmatterが無い扱い", () => {
@@ -118,18 +117,17 @@ describe("readFrontmatter(): frontmatterが無い扱い", () => {
 });
 
 /** 文字列として読む項目 */
-const STRING_KEYS = ["title", "slug", "thumbnail", "cover"] as const;
+const STRING_KEYS = ["title", "slug", "thumbnail"] as const;
 
 describe("readFrontmatter(): 値の読み取り", () => {
   it("項目をそのまま読める", () => {
-    const yaml = "title: ねこの記事\nslug: neko\nthumbnail: a.png\ncover: b.png\ndraft: true\n";
+    const yaml = "title: ねこの記事\nslug: neko\nthumbnail: a.png\ndraft: true\n";
 
     expect(readFrontmatter(yaml, parseYaml)).toEqual({
       title: "ねこの記事",
       draft: true,
       slug: "neko",
       thumbnail: "a.png",
-      cover: "b.png",
     });
   });
 

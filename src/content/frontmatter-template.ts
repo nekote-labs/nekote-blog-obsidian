@@ -15,7 +15,6 @@ const TEMPLATE_KEYS = [
   "description",
   "emoji",
   "thumbnail",
-  "cover",
 ] as const;
 
 function templateValue(key: (typeof TEMPLATE_KEYS)[number], today: string): unknown {

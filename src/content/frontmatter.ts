@@ -3,7 +3,7 @@
 // **切り出しの規則はサーバー（`splitMarkdownFrontmatter`）と同じ**にしてある。
 // 送るのは原稿そのままで、プラグインはfrontmatterを書き換えない（vaultが正本）。
 //
-// 値の検証はプラグインが使う項目（`title`・`draft`・`slug`・`thumbnail`・`cover`）
+// 値の検証はプラグインが使う項目（`title`・`draft`・`slug`・`thumbnail`）
 // だけに絞る。`tags`・`date`・`emoji`・`category`はサーバーが検証し、結果は
 // `GET /pushes/{pushId}`の記事別エラーで返る。ここで二重に規則を持つと、
 // 片方だけが古くなったときに利用者を迷わせる。
@@ -73,7 +73,6 @@ export interface NoteFrontmatter {
   draft: boolean;
   slug: string | undefined;
   thumbnail: string | undefined;
-  cover: string | undefined;
 }
 
 const EMPTY_FRONTMATTER: NoteFrontmatter = {
@@ -81,7 +80,6 @@ const EMPTY_FRONTMATTER: NoteFrontmatter = {
   draft: false,
   slug: undefined,
   thumbnail: undefined,
-  cover: undefined,
 };
 
 function optionalString(data: Record<string, unknown>, key: string): string | undefined {
@@ -122,6 +120,5 @@ export function readFrontmatter(yaml: string | null, parseYaml: YamlParser): Not
     draft: data.draft === true,
     slug: optionalString(data, "slug"),
     thumbnail: optionalString(data, "thumbnail"),
-    cover: optionalString(data, "cover"),
   };
 }

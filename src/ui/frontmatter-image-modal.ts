@@ -1,4 +1,4 @@
-// frontmatterの`thumbnail`・`cover`へ入れる画像を選ぶモーダル。
+// frontmatterの`thumbnail`へ入れる画像を選ぶモーダル。
 //
 // vault内のラスタ画像から選ぶか、端末のファイルを選んでvaultへ取り込む。
 // 書き込む値はノート起点の相対path。サーバーは本文画像と同じく
@@ -8,22 +8,18 @@ import { getTranslations } from "../i18n";
 import { classifyAssetPath } from "../normalize/assets";
 import { encodePathForMarkdownUrl, normalizeVaultPath, relativePathFrom } from "../vault/paths";
 
-export type FrontmatterImageKey = "thumbnail" | "cover";
-
 type PickerItem = { kind: "import" } | { kind: "asset"; file: TFile };
 
 export class FrontmatterImageModal extends FuzzySuggestModal<PickerItem> {
   private readonly note: TFile;
-  private readonly key: FrontmatterImageKey;
   /** 取り込んだ画像の保存先フォルダ（vaultルート相対。既定はコンテンツルート直下の`assets`） */
   private readonly importFolder: string;
 
-  constructor(app: App, note: TFile, key: FrontmatterImageKey, importFolder: string) {
+  constructor(app: App, note: TFile, importFolder: string) {
     super(app);
     this.note = note;
-    this.key = key;
     this.importFolder = importFolder;
-    this.setPlaceholder(getTranslations().imageModal[key].placeholder);
+    this.setPlaceholder(getTranslations().imageModal.thumbnail.placeholder);
   }
 
   getItems(): PickerItem[] {
@@ -55,14 +51,14 @@ export class FrontmatterImageModal extends FuzzySuggestModal<PickerItem> {
       await this.app.fileManager.processFrontMatter(
         this.note,
         (frontmatter: Record<string, unknown>) => {
-          frontmatter[this.key] = value;
+          frontmatter.thumbnail = value;
         },
       );
     } catch {
-      new Notice(getTranslations().imageModal[this.key].failed);
+      new Notice(getTranslations().imageModal.thumbnail.failed);
       return;
     }
-    new Notice(getTranslations().imageModal[this.key].applied);
+    new Notice(getTranslations().imageModal.thumbnail.applied);
   }
 
   private async importThenApply(): Promise<void> {

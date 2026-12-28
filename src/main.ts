@@ -40,7 +40,7 @@ import {
 } from "./storage/plugin-data";
 import { SecretStore } from "./storage/secrets";
 import { publish, type PublishScope } from "./sync/publish";
-import { FrontmatterImageModal, type FrontmatterImageKey } from "./ui/frontmatter-image-modal";
+import { FrontmatterImageModal } from "./ui/frontmatter-image-modal";
 import { NEKOTE_BLOG_ICON_ID, NEKOTE_BLOG_ICON_SVG } from "./ui/icons";
 import { PropertiesActions } from "./ui/properties-actions";
 import { createPublishUi } from "./ui/publish-ui";
@@ -73,8 +73,8 @@ export default class NekoteBlogPlugin extends Plugin {
   /** ノートヘッダーへ足した反映ボタン。`addAction`に削除APIが無いので自分で持つ */
   private readonly noteActions = new Map<MarkdownView, HTMLElement>();
   /** プロパティ欄の直下へDOM注入する画像選択ボタン行 */
-  private readonly propertiesActions = new PropertiesActions((file, key) => {
-    this.openImagePicker(file, key);
+  private readonly propertiesActions = new PropertiesActions((file) => {
+    this.openImagePicker(file);
   });
 
   async onload(): Promise<void> {
@@ -139,15 +139,7 @@ export default class NekoteBlogPlugin extends Plugin {
       name: t.commands.pickThumbnail,
       checkCallback: (checking) =>
         this.runWithPublishTarget(checking, (file) => {
-          this.openImagePicker(file, "thumbnail");
-        }),
-    });
-    this.addCommand({
-      id: "pick-cover",
-      name: t.commands.pickCover,
-      checkCallback: (checking) =>
-        this.runWithPublishTarget(checking, (file) => {
-          this.openImagePicker(file, "cover");
+          this.openImagePicker(file);
         }),
     });
 
@@ -338,8 +330,8 @@ export default class NekoteBlogPlugin extends Plugin {
     return changed;
   }
 
-  private openImagePicker(file: TFile, key: FrontmatterImageKey): void {
-    new FrontmatterImageModal(this.app, file, key, this.imageImportFolder()).open();
+  private openImagePicker(file: TFile): void {
+    new FrontmatterImageModal(this.app, file, this.imageImportFolder()).open();
   }
 
   /** 画像取り込みの保存先。未設定ならコンテンツルート直下の`assets` */
@@ -415,15 +407,7 @@ export default class NekoteBlogPlugin extends Plugin {
         .setTitle(t.commands.fileMenuPickThumbnail)
         .setIcon("image")
         .onClick(() => {
-          this.openImagePicker(file, "thumbnail");
-        }),
-    );
-    menu.addItem((item) =>
-      item
-        .setTitle(t.commands.fileMenuPickCover)
-        .setIcon("image")
-        .onClick(() => {
-          this.openImagePicker(file, "cover");
+          this.openImagePicker(file);
         }),
     );
   }
@@ -487,15 +471,7 @@ export default class NekoteBlogPlugin extends Plugin {
         .setTitle(t.commands.pickThumbnail)
         .setIcon("image")
         .onClick(() => {
-          this.openImagePicker(file, "thumbnail");
-        }),
-    );
-    menu.addItem((item) =>
-      item
-        .setTitle(t.commands.pickCover)
-        .setIcon("image")
-        .onClick(() => {
-          this.openImagePicker(file, "cover");
+          this.openImagePicker(file);
         }),
     );
     menu.addItem((item) =>

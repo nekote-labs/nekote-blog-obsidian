@@ -1,4 +1,4 @@
-// プロパティ欄（フロントマター入力UI）の直下へ、サムネイル・カバー画像の
+// プロパティ欄（フロントマター入力UI）の直下へ、サムネイル画像の
 // 選択ボタン行をDOM注入する。
 //
 // プロパティ欄には公開APIの拡張点が無いため、内部DOMの`.metadata-container`へ
@@ -10,24 +10,15 @@
 // 本文DOM（`.cm-content`）内だけの変化は無視し、残りはframeあたり1回に間引く。
 import { setIcon, type MarkdownView, type TFile } from "obsidian";
 import { getTranslations } from "../i18n";
-import type { FrontmatterImageKey } from "./frontmatter-image-modal";
 
 const ROW_CLASS = "nekote-blog-property-actions";
 
-const BUTTON_KEYS: readonly FrontmatterImageKey[] = ["thumbnail", "cover"];
-
-/** コマンド名と同じ文を使う。表示時に引いて、起動時の言語で固定しない */
-function buttonLabel(key: FrontmatterImageKey): string {
-  const t = getTranslations().commands;
-  return key === "thumbnail" ? t.pickThumbnail : t.pickCover;
-}
-
 export class PropertiesActions {
-  private readonly openImagePicker: (file: TFile, key: FrontmatterImageKey) => void;
+  private readonly openImagePicker: (file: TFile) => void;
   private readonly observers = new Map<MarkdownView, MutationObserver>();
   private readonly scheduled = new Set<MarkdownView>();
 
-  constructor(openImagePicker: (file: TFile, key: FrontmatterImageKey) => void) {
+  constructor(openImagePicker: (file: TFile) => void) {
     this.openImagePicker = openImagePicker;
   }
 
@@ -80,16 +71,15 @@ export class PropertiesActions {
   }
 
   private buildRow(row: HTMLElement, view: MarkdownView): void {
-    for (const key of BUTTON_KEYS) {
-      const button = row.createEl("button", { cls: "nekote-blog-property-action", type: "button" });
-      setIcon(button.createSpan(), "image");
-      button.appendText(buttonLabel(key));
-      button.addEventListener("click", () => {
-        // ファイルはクリック時点で取る（同じviewが別ノートへ切り替わるため）
-        const file = view.file;
-        if (file !== null) this.openImagePicker(file, key);
-      });
-    }
+    const button = row.createEl("button", { cls: "nekote-blog-property-action", type: "button" });
+    setIcon(button.createSpan(), "image");
+    // コマンド名と同じ文を使う。表示時に引いて、起動時の言語で固定しない
+    button.appendText(getTranslations().commands.pickThumbnail);
+    button.addEventListener("click", () => {
+      // ファイルはクリック時点で取る（同じviewが別ノートへ切り替わるため）
+      const file = view.file;
+      if (file !== null) this.openImagePicker(file);
+    });
   }
 }
 
