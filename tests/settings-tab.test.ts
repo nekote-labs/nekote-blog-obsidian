@@ -256,6 +256,14 @@ function render(target: SettingGroupItem): RenderedRow {
 // --- テスト -----------------------------------------------------------------
 
 describe("NekoteBlogSettingTabのセクション構成", () => {
+  it("Obsidianがグループを見分けるキー（idか見出し）が重複しない", () => {
+    const keys = createTab()
+      .getSettingDefinitions()
+      .filter(isGroup)
+      .map((g) => g.id ?? g.heading);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
   it("未接続では接続・記事・公開を出す", () => {
     expect(visibleHeadings(createTab())).toEqual(["Connection", "Content", "Publishing"]);
   });
