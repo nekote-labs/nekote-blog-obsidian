@@ -12,11 +12,9 @@ export const ja = {
     publishNote: "このノートだけ反映",
     insertFrontmatter: "Front Matterを挿入",
     pickThumbnail: "サムネイル画像を選択",
-    pickCover: "カバー画像を選択",
     publishToNekoteBlog: publishAll,
     fileMenuPublishNote: "Nekote Blog: このノートだけ反映",
     fileMenuPickThumbnail: "Nekote Blog: サムネイル画像を選択",
-    fileMenuPickCover: "Nekote Blog: カバー画像を選択",
   },
 
   publishMenu: {
@@ -87,7 +85,7 @@ export const ja = {
       contentRootNotSelected: "（未選択）",
       imageImportFolder: "画像の取り込み先",
       imageImportFolderDesc:
-        "サムネイル・カバー画像の選択で「画像ファイルを取り込む…」を選んだときの保存先フォルダです。",
+        "サムネイル画像の選択で「画像ファイルを取り込む…」を選んだときの保存先フォルダです。",
       imageImportFolderDefault: "コンテンツルート直下のassets/（既定）",
       folderNotFound: (path: string) => `${path}（見つかりません）`,
       autoInsertFrontmatter: "Front Matterを自動挿入",
@@ -373,11 +371,6 @@ export const ja = {
       placeholder: "サムネイルにする画像を選ぶ…",
       applied: "Nekote Blog: サムネイルを設定しました。",
       failed: "Nekote Blog: サムネイルを設定できませんでした。",
-    },
-    cover: {
-      placeholder: "カバー画像を選ぶ…",
-      applied: "Nekote Blog: カバー画像を設定しました。",
-      failed: "Nekote Blog: カバー画像を設定できませんでした。",
     },
   },
 

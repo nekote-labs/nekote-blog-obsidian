@@ -21,7 +21,6 @@ describe("applyFrontmatterTemplate()", () => {
       description: "",
       emoji: "",
       thumbnail: "",
-      cover: "",
     });
   });
 

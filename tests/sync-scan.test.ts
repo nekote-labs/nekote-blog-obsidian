@@ -232,13 +232,12 @@ describe("scanVault(): scopeで1件へ絞る", () => {
   ];
   const scope: ScanScope = { vaultPath: "blog/posts/target.md" };
 
-  it("対象ノートと、それが参照するアセットだけをmanifestへ入れる", async () => {
+  it("対象ノートと、それが参照するアセットだけをmanifestへ入れる（使われないcoverは送らない）", async () => {
     const { run } = setup(files, { scope });
 
     expect(pathsOf(await run())).toEqual([
       "assets/thumb.png",
       "blog/assets/cat.png",
-      "blog/assets/cover.png",
       "posts/target.md",
     ]);
   });
@@ -300,7 +299,7 @@ describe("scanVault(): scopeで1件へ絞る", () => {
       { path: "posts/target.md", title: "対象", draft: false, issues: [] },
     ]);
     expect(result.summary.markdown.count).toBe(1);
-    expect(result.summary.asset.count).toBe(3);
+    expect(result.summary.asset.count).toBe(2);
     expect(result.summary.publishedCount).toBe(1);
     expect(new Uint8Array(await result.loadBlob(shaOf(result, "assets/thumb.png")))).toEqual(
       new Uint8Array([4]),

@@ -68,7 +68,7 @@ Connecting opens `dash.nekote.blog` in your browser so you can approve the devic
 - Markdown under `posts/` and `pages/` inside your content root, with Obsidian-flavored syntax
   (wikilinks, embeds, callouts, colored highlights) converted to standard Markdown. Frontmatter is
   sent as written.
-- Assets actually referenced by that Markdown, or by its `thumbnail` / `cover` properties.
+- Assets actually referenced by that Markdown, or by its `thumbnail` property.
   Files referenced only inside code or HTML comments (`<!-- -->`) are not sent. HTML comments
   themselves are sent as written, but the blog does not show them.
 - For each of those files: its path relative to the content root (assets: relative to the vault
@@ -124,7 +124,7 @@ Publishing never modifies your vault. The plugin writes to it only when you ask 
 
 - Inserting a frontmatter template into a new or moved note in a publish target folder (this can be
   turned off in settings, and is also available as a command).
-- Writing a path into `thumbnail` or `cover` when you pick an image.
+- Writing a path into `thumbnail` when you pick an image.
 - Copying an image into your import folder when you choose to import one from your device.
 
 ## Development

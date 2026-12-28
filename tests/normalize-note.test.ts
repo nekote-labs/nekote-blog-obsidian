@@ -136,14 +136,6 @@ describe("normalizeNote(): frontmatterの画像", () => {
     expect(note.issues).toEqual([]);
   });
 
-  it("coverの相対pathも参照アセットにする", () => {
-    const run = setup({ files: ["blog/posts/img/cat.png"] });
-
-    const note = run(md("---", "cover: ./img/cat.png", "---", "本文"));
-
-    expect(note.assetPaths).toEqual(["blog/posts/img/cat.png"]);
-  });
-
   it("本文と同じpathを指すthumbnailは1件に畳む", () => {
     const run = setup({ files: ["blog/posts/img/cat.png"] });
 

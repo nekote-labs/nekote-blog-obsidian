@@ -17,11 +17,9 @@ export const en = {
     publishNote: "Publish this note",
     insertFrontmatter: "Insert frontmatter",
     pickThumbnail: "Select thumbnail image",
-    pickCover: "Select cover image",
     publishToNekoteBlog: "Publish to Nekote Blog",
     fileMenuPublishNote: "Nekote Blog: Publish this note",
     fileMenuPickThumbnail: "Nekote Blog: Select thumbnail image",
-    fileMenuPickCover: "Nekote Blog: Select cover image",
   },
 
   /** 反映の入口メニュー（リボン・ノートヘッダー・ファイル右クリック）で、反映できない理由として出すラベル */
@@ -95,7 +93,7 @@ export const en = {
       contentRootNotSelected: "(not selected)",
       imageImportFolder: "Image import folder",
       imageImportFolderDesc:
-        'The folder where "Import an image file…" saves images for thumbnails and cover images.',
+        'The folder where "Import an image file…" saves images for thumbnails.',
       imageImportFolderDefault: "assets under the content root (default)",
       folderNotFound: (path: string) => `${path} (not found)`,
       autoInsertFrontmatter: "Insert frontmatter into new notes automatically",
@@ -394,11 +392,6 @@ export const en = {
       placeholder: "Select an image for the thumbnail…",
       applied: "Nekote Blog: Thumbnail set.",
       failed: "Nekote Blog: Could not set the thumbnail.",
-    },
-    cover: {
-      placeholder: "Select an image for the cover image…",
-      applied: "Nekote Blog: Cover image set.",
-      failed: "Nekote Blog: Could not set the cover image.",
     },
   },
 

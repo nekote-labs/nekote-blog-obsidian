@@ -36,7 +36,7 @@ export function classifyReferenceUrl(url: string): ReferenceUrlKind {
   return "relative";
 }
 
-/** 外部画像として許すURLか（frontmatterの`thumbnail`・`cover`はhttpsだけ） */
+/** 外部画像として許すURLか（frontmatterの`thumbnail`はhttpsだけ） */
 export function isHttpsUrl(url: string): boolean {
   const compact = compactForSchemeCheck(url);
   if (isSchemeRelative(compact)) return false;

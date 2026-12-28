@@ -75,7 +75,6 @@ export function normalizeNote(input: {
       draft: false,
       slug: undefined,
       thumbnail: undefined,
-      cover: undefined,
     };
   }
 
@@ -90,17 +89,17 @@ export function normalizeNote(input: {
   );
   const references = collectReferences(normalizedBody, context, issues);
 
-  const frontmatterAssets = [
-    resolveFrontmatterImage(frontmatter.thumbnail, "thumbnail", context, issues),
-    resolveFrontmatterImage(frontmatter.cover, "cover", context, issues),
-  ].filter((path): path is string => path !== null);
+  const thumbnailPath = resolveThumbnail(frontmatter.thumbnail, context, issues);
 
   return {
     markdown: split.head + normalizedBody,
     title: frontmatter.title ?? title,
     draft: frontmatter.draft,
-    assetPaths: unique([...references.assetPaths, ...frontmatterAssets]),
-    declaredAssetPaths: declaredAssetPaths(references.assetPaths, frontmatterAssets, issues),
+    assetPaths: unique([
+      ...references.assetPaths,
+      ...(thumbnailPath === null ? [] : [thumbnailPath]),
+    ]),
+    declaredAssetPaths: declaredAssetPaths(references.assetPaths, thumbnailPath, issues),
     linkedArticlePaths: references.linkedArticlePaths,
     issues: issues.list(),
   };
@@ -109,13 +108,13 @@ export function normalizeNote(input: {
 /**
  * 記事entryへ申告する参照アセット。
  *
- * 上限は**本文由来だけで判定**し、`thumbnail`→`cover`の順に残り枠へ入れる
+ * 上限は**本文由来だけで判定**し、`thumbnail`は残り枠へ入れる
  * （spec/obsidian.md「frontmatter」）。上限を超えた申告はmanifest全体が
  * `invalid_manifest`で拒否されるので、切り詰めてから送る
  */
 function declaredAssetPaths(
   bodyAssetPaths: readonly string[],
-  frontmatterAssets: readonly string[],
+  thumbnailPath: string | null,
   issues: IssueCollector,
 ): string[] {
   const t = getTranslations().normalize;
@@ -124,27 +123,25 @@ function declaredAssetPaths(
     issues.error(t.tooManyAssets(MAX_ARTICLE_ASSET_PATHS));
   }
 
-  for (const path of frontmatterAssets) {
-    if (declared.includes(path)) continue;
+  if (thumbnailPath !== null && !declared.includes(thumbnailPath)) {
     if (declared.length >= MAX_ARTICLE_ASSET_PATHS) {
       issues.warning(t.assetLimitReached);
-      break;
+    } else {
+      declared.push(thumbnailPath);
     }
-    declared.push(path);
   }
   return declared;
 }
 
 /**
- * frontmatterの`thumbnail`・`cover`を解決する。
+ * frontmatterの`thumbnail`を解決する。
  *
  * **本文HAST由来の参照とは別系統**で解決する契約（サーバーの
  * `resolveFrontmatterImageRef`と同じ規則）。相対pathはvault内のラスタ画像だけを
  * 取り込み、外部URLは`https`だけ許してリホストしない
  */
-function resolveFrontmatterImage(
+function resolveThumbnail(
   value: string | undefined,
-  key: "thumbnail" | "cover",
   context: NormalizeContext,
   issues: IssueCollector,
 ): string | null {
@@ -153,7 +150,7 @@ function resolveFrontmatterImage(
   const t = getTranslations().normalize;
   if (classifyReferenceUrl(value) !== "relative") {
     if (isHttpsUrl(value)) return null;
-    issues.warning(t.frontmatterImageUnusableUrl(key));
+    issues.warning(t.frontmatterImageUnusableUrl("thumbnail"));
     return null;
   }
 
@@ -161,15 +158,15 @@ function resolveFrontmatterImage(
   const resolved =
     decoded === null ? null : resolveRelativePath(directoryOf(context.articleVaultPath), decoded);
   if (resolved === null) {
-    issues.warning(t.frontmatterImageUnresolved(key, value));
+    issues.warning(t.frontmatterImageUnresolved("thumbnail", value));
     return null;
   }
   if (classifyAssetPath(resolved) !== "image") {
-    issues.warning(t.frontmatterImageNotRaster(key, value));
+    issues.warning(t.frontmatterImageNotRaster("thumbnail", value));
     return null;
   }
   if (context.findByPath(resolved) === null) {
-    issues.warning(t.frontmatterImageNotFound(key, resolved));
+    issues.warning(t.frontmatterImageNotFound("thumbnail", resolved));
     return null;
   }
   // 正規形でないpathはmanifest**全体**が拒否される。1件の画像のために記事を送れなく
