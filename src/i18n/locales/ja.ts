@@ -187,7 +187,7 @@ export const ja = {
       confirmLabel: "変更して続ける",
     },
     overwrite: {
-      publishedFromAnotherDevice: "他の端末から反映された変更があります",
+      publishedFromAnotherDevice: "他の端末から反映された変更があります。",
       anotherPublishApplied: "別の反映が完了しました",
       noteWarning: "ブログ上の記事を、この端末のノートの内容で上書きします。",
       warning:
